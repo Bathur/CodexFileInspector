@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CodexFileInspector.Tools;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -140,6 +141,48 @@ public sealed class StdioServerTests
         Assert.False(missing.StructuredContent?.GetProperty("error").GetProperty("retryable").GetBoolean());
 
         Assert.DoesNotContain(standardError, line => line.Contains("fail", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Discovery_probe_allows_legacy_initialization_on_the_same_stdio_connection()
+    {
+        StdioClientTransport stdio = new(new StdioClientTransportOptions
+        {
+            Command = ResolveServerExecutable(),
+            WorkingDirectory = AppContext.BaseDirectory,
+            InheritEnvironmentVariables = false,
+            EnvironmentVariables = StdioClientTransportOptions.GetDefaultEnvironmentVariables(),
+            ShutdownTimeout = TimeSpan.FromSeconds(5),
+        });
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        await using ITransport connection = await stdio.ConnectAsync(timeout.Token);
+        JsonRpcResponse discovery = await RequestAsync(1, "server/discover", JsonNode.Parse("""
+            { "_meta": {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientInfo": { "name": "fallback-test", "version": "1" },
+                "io.modelcontextprotocol/clientCapabilities": {}
+            } }
+            """));
+        Assert.Contains(discovery.Result!["supportedVersions"]!.AsArray(),
+            version => version?.GetValue<string>() == "2026-07-28");
+
+        JsonRpcResponse initialized = await RequestAsync(2, "initialize", JsonNode.Parse("""
+            { "protocolVersion": "2025-06-18", "capabilities": {},
+              "clientInfo": { "name": "fallback-test", "version": "1" } }
+            """));
+        Assert.Equal("2025-06-18", initialized.Result!["protocolVersion"]!.GetValue<string>());
+
+        async Task<JsonRpcResponse> RequestAsync(int id, string method, JsonNode? parameters)
+        {
+            RequestId requestId = new(id);
+            await connection.SendMessageAsync(new JsonRpcRequest
+            {
+                Id = requestId, Method = method, Params = parameters,
+            }, timeout.Token);
+            JsonRpcResponse response = Assert.IsType<JsonRpcResponse>(await connection.MessageReader.ReadAsync(timeout.Token));
+            Assert.Equal(requestId, response.Id);
+            return response;
+        }
     }
 
     [Fact]

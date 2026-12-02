@@ -8,17 +8,54 @@ using CodexFileInspector.Platform;
 using CodexFileInspector.Platform.Windows;
 using CodexFileInspector.Ripgrep;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using Xunit;
 
 namespace CodexFileInspector.Tests;
 
 public sealed class HttpCancellationTests
 {
+    [Fact]
+    public async Task Modern_http_completes_a_silent_grep_after_deferring_response_headers()
+    {
+        using TestWorkspace workspace = new();
+        await File.WriteAllTextAsync(workspace.PathFor("sample.txt"), "needle");
+        TaskCompletionSource<bool> headersStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using HttpApplicationFixture server = await HttpApplicationFixture.StartAsync(services =>
+            services.AddOptions<McpServerOptions>().Configure<IHttpContextAccessor>((options, accessor) =>
+                options.Filters.Request.CallToolFilters.Add(next => async (context, token) =>
+                {
+                    headersStarted.SetResult(accessor.HttpContext!.Response.HasStarted);
+                    await release.Task.WaitAsync(token);
+                    return await next(context, token);
+                })));
+        using HttpClient http = HttpServerProcess.CreateHttpClient();
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        await using McpClient client = await CreateClientAsync(server.Endpoint, http, "2026-07-28", timeout.Token);
+        Task<CallToolResult> call = client.CallToolAsync("grep", Arguments(workspace.Root),
+            cancellationToken: timeout.Token).AsTask();
+        try
+        {
+            Assert.False(await headersStarted.Task.WaitAsync(timeout.Token));
+            Assert.False(call.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        CallToolResult result = await call;
+        Assert.False(result.IsError);
+        Assert.Equal(1, result.StructuredContent?.GetProperty("returned_results").GetInt32());
+    }
+
     [Theory]
     [InlineData("2025-06-18")]
     [InlineData("2026-07-28")]
@@ -200,7 +237,14 @@ public sealed class HttpCancellationTests
         public Uri Endpoint { get; } = endpoint;
         public Task RequestDisconnected { get; } = requestDisconnected;
 
-        public static async Task<HttpApplicationFixture> StartAsync(IProcessPlatform platform)
+        public static Task<HttpApplicationFixture> StartAsync(IProcessPlatform platform) =>
+            StartAsync(services =>
+            {
+                services.RemoveAll<IProcessPlatform>();
+                services.AddSingleton(platform);
+            });
+
+        public static async Task<HttpApplicationFixture> StartAsync(Action<IServiceCollection> configureServices)
         {
             using TcpListener reservation = new(IPAddress.Loopback, 0);
             reservation.Start();
@@ -208,11 +252,7 @@ public sealed class HttpCancellationTests
             reservation.Stop();
             WebApplication application = ServerHost.CreateHttpApplication(
                 ServerCommandLine.Parse(["--transport", "http", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture)]),
-                services =>
-                {
-                    services.RemoveAll<IProcessPlatform>();
-                    services.AddSingleton(platform);
-                });
+                configureServices);
             TaskCompletionSource disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
             application.Use(async (context, next) =>
             {

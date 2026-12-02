@@ -115,13 +115,14 @@ public sealed class ProcessStartGuidanceTests
     {
         using TestWorkspace workspace = new();
         string cwd = CreateDirectoryOfLength(workspace.Root, 250);
+        await File.WriteAllTextAsync(Path.Combine(cwd, "in.txt"), "needle");
         WindowsJobProcessPlatform platform = new();
         await using IRunningProcess process = platform.Start(new ProcessStartRequest(
-            BundledRipgrep.RequireExecutable(), ["--no-config", "needle", "-"], cwd, KeepStandardInputOpen: true));
+            BundledRipgrep.RequireExecutable(), ["--no-config", "needle", "in.txt"], cwd));
 
-        Assert.True(process.Id > 0);
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-        await process.TerminateAsync(timeout.Token);
+        Assert.Equal(0, await process.WaitForExitAsync(timeout.Token));
+        Assert.Equal("needle", await process.StandardOutput.ReadLineAsync(timeout.Token));
     }
 
     [Fact]

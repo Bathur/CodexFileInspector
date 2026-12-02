@@ -4,7 +4,7 @@ A small Windows-native, read-only MCP server that gives Codex direct tools for r
 
 This is a personal tool built to address a practical need in my Windows Codex workflow. I'm sharing it in case others find it useful, and I'd be happy to switch to first-party tools that cover the same needs. This is an independent project, not an official OpenAI product.
 
-Version 0.3.0 adds local Streamable HTTP alongside the default STDIO transport. One executable selects the transport with a startup argument; HTTP runs manually on IPv4 loopback without authentication and supports both MCP protocol eras. The same four tools, fixed result budgets, recovery guidance, and ripgrep lifecycle handling are used in both modes.
+Version 0.3.1 uses MCP C# SDK 2.4.0, which fixes fallback to legacy initialization after a STDIO discovery probe and improves cancellation notification handling. The four tools support both legacy initialize clients and MCP `2026-07-28` clients over STDIO or local Streamable HTTP. [SDK release notes](https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.4.0)
 
 ## Background
 
@@ -43,8 +43,8 @@ Official ripgrep 15.2.0 is bundled in the binary archive. No global ripgrep inst
 
 ## Install in Codex
 
-1. Extract the complete versioned Windows x64 binary archive to a stable directory, for example `C:\Tools\CodexFileInspector`. Keep all assemblies, `runtimes`, `tools`, licenses, and notices; do not copy only the `.exe`.
-2. Run the executable with `--version` and confirm the expected release.
+1. Extract the complete versioned Windows x64 binary archive to a stable directory, for example `C:\Tools\CodexFileInspector`. Keep the executable, assemblies, tools, and licenses together in their original directory structure.
+2. Run the executable with `--version` and confirm it reports `0.3.1.0`.
 3. Choose STDIO or HTTP. STDIO is the default: merge the following into your user-level `%USERPROFILE%\.codex\config.toml`, changing only the example executable path as needed. Preserve unrelated settings and deliberate approval/output-limit customizations.
 
 ```toml
@@ -180,7 +180,7 @@ On 2026-10-05, a local 0.3.0 build passed 423/423 Release tests and 32/32 publis
 
 The 2026-10-06 manual-launcher addition retained the same production assembly and passed the 32 published-executable tests again. Native cmd checks covered relocation to a directory with spaces and `!`, an unrelated working directory, extra startup arguments, a missing neighboring executable, and preserved error exit codes. The full 423-test suite was not rerun for that packaging addition.
 
-A foreground published HTTP smoke displayed its listener and Ctrl+C instructions, then reported shutdown and closed the port after Ctrl+C. It did not include an active rg request or establish a zero application exit code. User-operated Codex HTTP activation has not been performed. Historical 0.2.8 passed 24/24 installed direct-tool assertions in Codex before HTTP; that remains separate evidence.
+A foreground HTTP test of 0.3.0 verified that Ctrl+C stopped the listener and closed the port. For 0.3.1, a local Release build passed all 425 tests and its published executable passed all 33 STDIO and HTTP integration tests. After installing 0.3.1 and restarting Codex, the configured HTTP endpoint reported `0.3.1.0`. Codex called all four tools directly and verified pagination, missing-path handling, and agreement between the text and structured results.
 
 These results describe the locally verified build; separately rebuilt or relocated release archives require their own verification. They are not a claim of complete coverage or broad cross-machine certification. Published binaries are unsigned.
 

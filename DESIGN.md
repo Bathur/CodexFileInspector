@@ -4,7 +4,7 @@
 
 Codex File Inspector supplies four predictable read-only filesystem primitives for normal coding tasks. It does not try to replace Shell for builds/Git, add a permission system, or become an IDE.
 
-- C# targeting `net10.0-windows`; official ModelContextProtocol and ModelContextProtocol.AspNetCore SDK packages 2.2.0; default STDIO and optional Streamable HTTP transports. Both modes require the .NET 10 and ASP.NET Core 10 x64 runtimes.
+- The server targets `net10.0-windows` and uses the official `ModelContextProtocol` and `ModelContextProtocol.AspNetCore` SDK packages at 2.4.0. STDIO is the default transport. Both STDIO and optional Streamable HTTP require the .NET 10 and ASP.NET Core 10 x64 runtimes.
 - Official bundled ripgrep 15.2.0, launched by explicit install-relative path and argv, without a Shell, runtime download, user ripgrep config, or `--follow`.
 - Stable traversal/pagination, cancellation propagation, bounded pipe processing, and Windows Job Object cleanup.
 - Current and initialize-era MCP compatibility. Codex's per-server exposure setting keeps the four tools direct-only while leaving Code Mode available to other tools.
