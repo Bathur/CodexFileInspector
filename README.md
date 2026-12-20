@@ -4,7 +4,11 @@ A small Windows-native, read-only MCP server that gives Codex direct tools for r
 
 This is a personal tool built to address a practical need in my Windows Codex workflow. I'm sharing it in case others find it useful, and I'd be happy to switch to first-party tools that cover the same needs. This is an independent project, not an official OpenAI product.
 
-Version 0.3.1 uses MCP C# SDK 2.4.0, which fixes fallback to legacy initialization after a STDIO discovery probe and improves cancellation notification handling. The four tools support both legacy initialize clients and MCP `2026-07-28` clients over STDIO or local Streamable HTTP. [SDK release notes](https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.4.0)
+Version **0.4.1** keeps the HTTP console quiet when a client probes the two optional resource listings. File Inspector still offers four tools, advertises no resources and returns the same JSON-RPC error for unsupported methods. Other warnings and STDIO logging are unchanged.
+
+Version 0.4.0 reduced the cost of fitting large pages into the 32 KiB response budget. Search and directory listing respond to cancellation during page construction. The four tools still support both legacy initialize clients and MCP `2026-07-28` clients over STDIO or local Streamable HTTP, using MCP C# SDK 2.4.0.
+
+**Filter change for existing callers.** In `glob` and `grep`, replace a leading `#` in an include with `[#]`. For example, use `["[#]*.txt"]` to find files like `#notes.txt`. An include starting with `#` or a whitespace-only pattern in either array now returns `invalid_pattern` with the field name and index. An exclude like `"#*.txt"` remains valid.
 
 ## Background
 
@@ -44,7 +48,7 @@ Official ripgrep 15.2.0 is bundled in the binary archive. No global ripgrep inst
 ## Install in Codex
 
 1. Extract the complete versioned Windows x64 binary archive to a stable directory, for example `C:\Tools\CodexFileInspector`. Keep the executable, assemblies, tools, and licenses together in their original directory structure.
-2. Run the executable with `--version` and confirm it reports `0.3.1.0`.
+2. Run the executable with `--version` and confirm it reports `0.4.1.0`.
 3. Choose STDIO or HTTP. STDIO is the default: merge the following into your user-level `%USERPROFILE%\.codex\config.toml`, changing only the example executable path as needed. Preserve unrelated settings and deliberate approval/output-limit customizations.
 
 ```toml
@@ -97,7 +101,7 @@ Do not keep `command` or `args` in the HTTP server table. The client connects to
 
 HTTP binds only `127.0.0.1`. It has no authentication and can be called by other local MCP clients with the service process's filesystem permissions. Host and any supplied Origin must identify `127.0.0.1`, `localhost`, or `[::1]` on the listening port; clients without Origin are supported. The listener remains IPv4-only despite accepting those loopback request names. No CORS policy or access-log trail is enabled.
 
-4. Choose exactly one of the two templates below for your active user-level `AGENTS.md` (or `AGENTS.override.md` if you use that override). Replace any existing `## Filesystem inspection` section rather than appending another one. Do not combine the two templates or replace unrelated instructions.
+4. Choose one of the three templates below for your active user-level `AGENTS.md` (or `AGENTS.override.md` if you use that override). Copy only the selected Markdown block. Replace any existing `## Filesystem inspection` section and keep unrelated instructions intact.
 
 **MCP-first**
 
@@ -106,20 +110,34 @@ Use this policy when routine inspection should default to File Inspector, with S
 ```md
 ## Filesystem inspection
 
-- For routine file discovery, directory listing, text search, and bounded text reading, use the `codex_file_inspector` MCP tools by default. This takes precedence over generic Shell or `rg`/`rg --files` preferences.
-- If the MCP tools cannot reasonably meet the task's requirements using their supported options and continuation, use Shell as needed. A failed MCP attempt is not required when the limitation is already clear.
-- When using Shell as a fallback for the inspection operations above, briefly explain the relevant MCP limitation without repeating an already stated reason. This policy does not require explanations for Shell use outside those inspection operations.
+- Prefer `codex_file_inspector` for routine file discovery, directory listing, text search, and bounded text reading. This preference overrides general guidance to use shell commands, `rg`, or `rg --files`.
+- Use shell commands when File Inspector's available options and pagination cannot reasonably meet the task's needs. Skip unnecessary MCP attempts when a limitation is already known.
 ```
 
 **Autonomous choice**
 
-Use this policy when the model should choose between File Inspector and Shell for each task, without a required order or a requirement to explain choosing Shell.
+Both versions let the model use File Inspector, shell commands, or both in any order. Use GPT-6.3-Astra as a rough reference for how reliably the model selects and combines tools.
+
+**Detailed**
+
+For models below that level, the detailed version describes the available tools and gives criteria for choosing between them.
 
 ```md
 ## Filesystem inspection
 
 - `codex_file_inspector` provides read-only file discovery, directory listing, text search, and bounded text reading, with structured results and explicit continuation.
-- Choose between these MCP tools and Shell according to the task's requirements, reliability, and effort. Neither needs to be tried first.
+- Use these MCP tools, shell commands, or both according to the task. Neither needs to be tried first.
+- Consider reliability, execution time, and context usage. File Inspector is useful for targeted inspection and pagination. Shell can be useful for batching, filtering, and aggregating results locally.
+```
+
+**Minimal**
+
+For models close to or above that level, the minimal version gives a one-sentence reminder.
+
+```md
+## Filesystem inspection
+
+For read-only filesystem inspection, you can use `codex_file_inspector`, shell commands, or both as appropriate.
 ```
 
 These templates set the consumer's tool-selection policy only. The MCP Server instructions still describe how to call its tools, including direct exposure, absolute paths, continuation, truncation recovery, and read-only semantics. The user applies the selected template; changing it does not change the installed Server.
@@ -127,6 +145,10 @@ These templates set the consumer's tool-selection policy only. The MCP Server in
 5. Restart Codex. Confirm all four File Inspector tools appear in the model's direct tool list and can inspect a known non-sensitive file. An MCP connection alone does not prove direct exposure. If they are missing, check the effective configuration and higher-priority project overrides; do not work around this by writing JavaScript wrappers.
 
 Configuration background: [official MCP documentation](https://learn.chatgpt.com/docs/extend/mcp) and [AGENTS.md instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md). The direct-only setting above is part of this project's tested deployment; not every host/version exposes every MCP option identically.
+
+### Upgrading from 0.3.1 or 0.4.0
+
+Keep the previous folder and extract 0.4.1 into a separate one. For STDIO, change only the executable path and restart Codex. For HTTP, wait for active work to finish, stop the old service, and launch the new executable on the same port with the same options. The URL and tool configuration can stay in place. To roll back, restore the previous STDIO path or restart the old HTTP executable on that port. Switching the user-level inspection template is optional.
 
 ## Optional failure diagnostics
 
@@ -175,6 +197,8 @@ pwsh -NoProfile -File .\build.ps1 -Target Publish -Configuration Release
 ```
 
 The acquisition script verifies the official archive against the pinned SHA-256. Build scripts keep homes, caches, temporary data, and artifacts inside the checkout; they do not change permanent environment variables or global configuration. The locked dependency graph is restored from NuGet. Publication checks exercise both transports and both supported MCP protocol eras and compare the executable's actual descriptions, schemas, and annotations with the intended contract.
+
+The 0.4.0 tests also check the published tools against a fixed snapshot from 0.3.1. They cover budget boundaries, cancellation after traversal, context loss in individual blocks, and process cleanup when termination fails. See the accompanying release notes for the verification results for this distribution.
 
 On 2026-10-05, a local 0.3.0 build passed 423/423 Release tests and 32/32 published-executable tests: 19 STDIO and 13 HTTP. Both protocol eras were tested for tool metadata and calls; HTTP checks also cover parallel clients, configuration isolation, Host/Origin validation, occupied ports, and absence of successful-request access logs. Six lifecycle cases use real bundled rg and Windows Jobs to verify explicit cancellation, service shutdown, and the different protocol disconnect rules. The legacy cancellation test sends the standard cancellation notification explicitly; it does not assume the SDK test client's token cancellation already sent it.
 

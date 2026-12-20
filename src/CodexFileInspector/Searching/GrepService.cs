@@ -15,6 +15,7 @@ internal sealed class GrepService(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
         OutputBudget.EnsurePathFits(request.Path);
         FileAttributes attributes = fileSystem.GetAttributes(request.Path);
         bool pathIsDirectory = (attributes & FileAttributes.Directory) != 0;
@@ -29,12 +30,14 @@ internal sealed class GrepService(
             request,
             runRequest.WorkingDirectory,
             fileSystem,
-            warnings);
+            warnings,
+            cancellationToken);
         RipgrepRunResult run = await runner.RunAsync(
             runRequest,
             accumulator.Handle,
             cancellationToken).ConfigureAwait(false);
 
+        cancellationToken.ThrowIfCancellationRequested();
         bool incomplete = accumulator.HasAnomaly;
         if (run.OversizedRecord)
         {
@@ -82,16 +85,18 @@ internal sealed class GrepService(
                 actual: run.ExitCode);
         }
 
-        return request.OutputMode switch
+        GrepOutput result = request.OutputMode switch
         {
-            GrepOutputMode.Matches => BuildMatches(request, accumulator, run, warnings, incomplete),
-            GrepOutputMode.FilesWithMatches => BuildFiles(request, accumulator, run, warnings, incomplete),
-            GrepOutputMode.Count => BuildCounts(request, accumulator, warnings, incomplete),
+            GrepOutputMode.Matches => BuildMatches(request, accumulator, run, warnings, incomplete, cancellationToken),
+            GrepOutputMode.FilesWithMatches => BuildFiles(request, accumulator, run, warnings, incomplete, cancellationToken),
+            GrepOutputMode.Count => BuildCounts(request, accumulator, warnings, incomplete, cancellationToken),
             _ => throw new ToolExecutionException(
                 ToolErrorCodes.InvalidArgument,
                 "output_mode is not supported.",
                 field: "output_mode"),
         };
+        cancellationToken.ThrowIfCancellationRequested();
+        return result;
     }
 
     private static GrepOutput BuildMatches(
@@ -99,9 +104,9 @@ internal sealed class GrepService(
         GrepJsonAccumulator accumulator,
         RipgrepRunResult run,
         WarningCollector warnings,
-        bool incomplete)
+        bool incomplete,
+        CancellationToken cancellationToken)
     {
-        List<GrepSelectedMatch> selected = accumulator.SelectedMatches.ToList();
         if (!run.StoppedEarly && !incomplete &&
             request.ResultOffset > 0 && request.ResultOffset >= accumulator.MatchResultsSeen)
         {
@@ -111,79 +116,8 @@ internal sealed class GrepService(
         long? totalResults = !run.StoppedEarly && !incomplete
             ? accumulator.MatchResultsSeen
             : null;
-        bool hasMore = accumulator.ExtraResultSeen;
-        string? truncatedBy = hasMore ? "result_limit" : null;
-        HashSet<GrepLineKey> removedContext = new(accumulator.PreRemovedContext);
-        IReadOnlyList<GrepLineKey> removalOrder = GrepBlockBuilder.ContextRemovalOrder(
-            selected,
-            accumulator.Lines);
-        GrepOutput output = CreateMatchesOutput(
-            request,
-            selected,
-            accumulator.Lines,
-            removedContext,
-            totalResults,
-            hasMore,
-            truncatedBy,
-            warnings,
-            incomplete);
-
-        int removalIndex = 0;
-        while (!Fits(output))
-        {
-            if (removalIndex < removalOrder.Count)
-            {
-                int currentBytes = ToolResultFactory.GetCanonicalByteCount(output, ToolJsonContext.Default.GrepOutput);
-                int remaining = removalOrder.Count - removalIndex;
-                int batch = currentBytes > ToolBudgets.CanonicalResultBytes * 4
-                    ? Math.Max(1, remaining / 2)
-                    : currentBytes > ToolBudgets.CanonicalResultBytes * 2
-                        ? Math.Max(1, remaining / 4)
-                        : 1;
-                for (int index = 0; index < batch && removalIndex < removalOrder.Count; index++)
-                {
-                    removedContext.Add(removalOrder[removalIndex++]);
-                }
-            }
-            else if (selected.Count > 1)
-            {
-                selected.RemoveAt(selected.Count - 1);
-                hasMore = true;
-                truncatedBy = "byte_budget";
-                removalOrder = request.ContextLines == 0
-                    ? []
-                    : GrepBlockBuilder.ContextRemovalOrder(selected, accumulator.Lines)
-                        .Where(key => !removedContext.Contains(key))
-                        .ToArray();
-                removalIndex = 0;
-            }
-            else
-            {
-                break;
-            }
-
-            output = CreateMatchesOutput(
-                request,
-                selected,
-                accumulator.Lines,
-                removedContext,
-                totalResults,
-                hasMore,
-                truncatedBy,
-                warnings,
-                incomplete);
-        }
-
-        if (!Fits(output))
-        {
-            throw new ToolExecutionException(
-                ToolErrorCodes.OutputRecordTooLarge,
-                "One minimum grep match result cannot fit within the canonical result budget.",
-                path: request.Path,
-                limit: ToolBudgets.CanonicalResultBytes);
-        }
-
-        return output;
+        GrepMatchBudget budget = new(request, accumulator, totalResults, warnings, incomplete, cancellationToken);
+        return budget.Fit();
     }
 
     private static GrepOutput BuildFiles(
@@ -191,7 +125,8 @@ internal sealed class GrepService(
         GrepJsonAccumulator accumulator,
         RipgrepRunResult run,
         WarningCollector warnings,
-        bool incomplete)
+        bool incomplete,
+        CancellationToken cancellationToken)
     {
         List<string> paths = accumulator.MatchingFiles.ToList();
         if (!run.StoppedEarly && !incomplete &&
@@ -204,29 +139,13 @@ internal sealed class GrepService(
             ? accumulator.MatchingFileCount
             : null;
         bool hasMore = accumulator.ExtraResultSeen;
-        string? truncatedBy = hasMore ? "result_limit" : null;
-        GrepOutput output = CreateFilesOutput(
-            request,
+        GrepOutput output = OutputBudget.FitPage(
             paths,
-            totalResults,
-            hasMore,
-            truncatedBy,
-            warnings,
-            incomplete);
-        while (paths.Count > (incomplete ? 0 : 1) && !Fits(output))
-        {
-            paths.RemoveAt(paths.Count - 1);
-            hasMore = true;
-            truncatedBy = "byte_budget";
-            output = CreateFilesOutput(
-                request,
-                paths,
-                totalResults,
-                hasMore,
-                truncatedBy,
-                warnings,
-                incomplete);
-        }
+            static path => path,
+            (page, cut) => CreateFilesOutput(request, page, totalResults, cut || hasMore,
+                cut ? "byte_budget" : hasMore ? "result_limit" : null, warnings, incomplete),
+            ToolJsonContext.Default.GrepOutput,
+            cancellationToken);
 
         EnsureFits(output, request.Path);
         return output;
@@ -236,7 +155,8 @@ internal sealed class GrepService(
         GrepRequest request,
         GrepJsonAccumulator accumulator,
         WarningCollector warnings,
-        bool incomplete)
+        bool incomplete,
+        CancellationToken cancellationToken)
     {
         if (!incomplete && request.ResultOffset > 0 && request.ResultOffset >= accumulator.MatchingFileCount)
         {
@@ -246,71 +166,18 @@ internal sealed class GrepService(
         List<GrepFileCount> counts = accumulator.CountPage.ToList();
         long? totalResults = incomplete ? null : accumulator.MatchingFileCount;
         bool hasMore = accumulator.MatchingFileCount > request.ResultOffset + counts.Count;
-        string? truncatedBy = hasMore ? "result_limit" : null;
-        GrepOutput output = CreateCountOutput(
-            request,
+        GrepTotals? totals = incomplete ? null : new GrepTotals(
+            accumulator.MatchingFileCount, accumulator.MatchingLines, accumulator.Occurrences);
+        GrepOutput output = OutputBudget.FitPage(
             counts,
-            incomplete ? null : new GrepTotals(
-                accumulator.MatchingFileCount,
-                accumulator.MatchingLines,
-                accumulator.Occurrences),
-            totalResults,
-            hasMore,
-            truncatedBy,
-            warnings,
-            incomplete);
-        while (counts.Count > (incomplete ? 0 : 1) && !Fits(output))
-        {
-            counts.RemoveAt(counts.Count - 1);
-            hasMore = true;
-            truncatedBy = "byte_budget";
-            output = CreateCountOutput(
-                request,
-                counts,
-                incomplete ? null : new GrepTotals(
-                    accumulator.MatchingFileCount,
-                    accumulator.MatchingLines,
-                    accumulator.Occurrences),
-                totalResults,
-                hasMore,
-                truncatedBy,
-                warnings,
-                incomplete);
-        }
+            static count => count.Path,
+            (page, cut) => CreateCountOutput(request, page, totals, totalResults, cut || hasMore,
+                cut ? "byte_budget" : hasMore ? "result_limit" : null, warnings, incomplete),
+            ToolJsonContext.Default.GrepOutput,
+            cancellationToken);
 
         EnsureFits(output, request.Path);
         return output;
-    }
-
-    private static GrepOutput CreateMatchesOutput(
-        GrepRequest request,
-        IReadOnlyList<GrepSelectedMatch> selected,
-        IReadOnlyDictionary<GrepLineKey, GrepLineData> lines,
-        IReadOnlySet<GrepLineKey> removedContext,
-        long? totalResults,
-        bool hasMore,
-        string? truncatedBy,
-        WarningCollector warnings,
-        bool incomplete)
-    {
-        IReadOnlyList<GrepMatchBlock> blocks = GrepBlockBuilder.Build(
-            selected,
-            lines,
-            request.ContextLines,
-            removedContext);
-        return new GrepOutput
-        {
-            Status = incomplete ? ToolStatus.Partial : ToolStatus.Success,
-            Path = request.Path,
-            Blocks = blocks,
-            ReturnedResults = selected.Count,
-            TotalResults = incomplete ? null : totalResults,
-            HasMore = incomplete ? null : hasMore,
-            NextResultOffset = incomplete || !hasMore ? null : request.ResultOffset + selected.Count,
-            TruncatedBy = truncatedBy,
-            Warnings = incomplete ? warnings.Items : null,
-            WarningsOmitted = incomplete && warnings.Omitted > 0 ? warnings.Omitted : null,
-        };
     }
 
     private static GrepOutput CreateFilesOutput(

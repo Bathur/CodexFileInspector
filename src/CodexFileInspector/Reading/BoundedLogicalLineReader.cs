@@ -38,7 +38,8 @@ internal sealed class BoundedLogicalLineReader(Encoding encoding)
                         return false;
                     }
 
-                    return parser.Complete();
+                    parser.Complete();
+                    return true;
                 }
 
                 int byteOffset = 0;
@@ -138,7 +139,7 @@ internal sealed class BoundedLogicalLineReader(Encoding encoding)
             return true;
         }
 
-        public bool Complete()
+        public void Complete()
         {
             if (_pendingHighSurrogate is not null)
             {
@@ -147,13 +148,12 @@ internal sealed class BoundedLogicalLineReader(Encoding encoding)
                     "The file ends with an incomplete Unicode scalar value.");
             }
 
-            if (_pendingCarriageReturn)
+            if (_pendingCarriageReturn || _lineHasContent)
             {
-                _pendingCarriageReturn = false;
-                return EmitLine();
+                // EOF is already known. A stop request on this last lookahead
+                // line cannot invalidate the exact line count.
+                EmitLine();
             }
-
-            return !_lineHasContent || EmitLine();
         }
 
         private bool ProcessCharacter(char character)

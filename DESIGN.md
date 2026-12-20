@@ -12,6 +12,8 @@ Codex File Inspector supplies four predictable read-only filesystem primitives f
 
 ## Transport hosting
 
+Clients may probe `resources/list` and `resources/templates/list` even when the server advertises no resources. Starting with 0.4.1 the HTTP console omits the SDK's missing-handler warning pair for those exact methods. The server still returns `MethodNotFound` (-32601). STDIO logging, other HTTP warnings and the optional failure diagnostics keep their existing behavior.
+
 The same executable selects one transport with `--transport stdio` or `--transport http`; omitting the option preserves STDIO. HTTP binds only IPv4 `127.0.0.1`, exposes `/mcp`, and defaults to port 43127. `--port <1-65535>` selects a port only in HTTP mode. The user runs the HTTP process manually and stops it with `Ctrl+C`; a client connection does not launch it. There is no service installation, autostart, remote bind option, authentication, or Codex-only caller restriction.
 
 The packaged `Start-Http.bat` sits beside the executable and offers manual double-click startup with that same HTTP command. It uses the neighboring executable, preserves the default port and default-off diagnostics, and does not install or register anything. Terminal callers may pass extra startup arguments. The script pauses after the executable exits to keep messages visible, then returns that exit code; a missing neighboring executable is a launcher error.
@@ -58,7 +60,7 @@ No tool takes a timeout argument and the server has no hard-coded call deadline.
 - `count`: paginate per-file count records while `totals` describes the complete search, not just that page. Matching files, matching lines, and occurrences are distinct counts.
 - `max_results` defaults to 100 and is capped at 1,000; offsets are capped at 1,000,000.
 - Symmetric context of 0–20 lines is available only in matches mode. Select the page's match lines first, then merge overlapping or adjacent context in the same file. Blocks contain numbered `content` plus `match_lines` and occurrence counts; merging does not change pagination units.
-- Match/context excerpts are bounded at 4 KiB. When context exceeds the result budget, retain selected matches, drop farthest optional context, rebuild contiguous blocks, and mark `context_truncated`. Only then remove trailing match units if needed, with valid continuation.
+- Match/context excerpts are bounded at 4 KiB. When context exceeds the result budget, retain selected matches, drop farthest optional context, and rebuild contiguous blocks. Each block reports `context_truncated` for its own matches. Only after exhausting optional context can the server remove trailing matches, with valid continuation.
 
 ## `glob` and recursive filters
 
@@ -66,6 +68,7 @@ No tool takes a timeout argument and the server has no hard-coded call deadline.
 - `max_results` defaults to 200 and is capped at 2,000; offsets are capped at 1,000,000. Path-glob matching defaults to case-insensitive on Windows.
 - Both search tools interpret include/exclude patterns relative to the supplied search root, or the parent of a directly named grep file. Use `/` in patterns. Exact `Character/file.cpp` does not implicitly mean `**/Character/file.cpp`; the latter also selects deeper paths.
 - Reject absolute, backslash-separated, `..`-traversing, empty, and leading-`!` patterns. Use `exclude_globs` for exclusions. Multiple includes form a union; explicit excludes win.
+- Version 0.4.0 also rejects whitespace-only elements in either array and includes starting with `#`, which the engine would treat as comments. A rejected element yields a non-retryable `invalid_pattern` with a field and zero-based index. Use `[#]*.txt` to include names beginning with a literal hash. A leading `#` in an exclude remains literal.
 - Use native ripgrep precedence: explicit include globs and loaded ignore-file allow rules may override default hidden filtering. On Windows, hidden covers dot names and the Hidden attribute. Matching a hidden file does not necessarily whitelist its hidden parent directory.
 - `include_hidden=true` disables default hidden filtering, not ignore/exclude rules. `respect_ignore_files=false` disables ignore-file rules, including allow rules, without implying `--hidden`.
 - Project ignore rules are respected by default; global ignore configuration is disabled. Isolation of parent rules to the same repository is incomplete in this version; see [known limitations](#known-limitations). Recursive traversal never enables link following; named roots use normal OS behavior.

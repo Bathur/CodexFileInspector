@@ -54,18 +54,19 @@ internal sealed class RipgrepRunner(IProcessPlatform processPlatform) : IRipgrep
             request.Arguments,
             request.WorkingDirectory);
 
-        await using IRunningProcess process = processPlatform.Start(startRequest);
-        int? completedExitCode = process.CompletedExitCode;
-        Task<BoundedStandardError> standardErrorTask = ReadStandardErrorAsync(
-            process.StandardError.BaseStream,
-            cancellationToken);
-
+        IRunningProcess process = processPlatform.Start(startRequest);
+        Task<BoundedStandardError>? standardErrorTask = null;
+        bool terminateOnFailure = true;
+        RipgrepRunResult result;
         int recordsRead = 0;
         bool stoppedEarly = false;
         bool oversizedRecord = false;
 
         try
         {
+            int? completedExitCode = process.CompletedExitCode;
+            terminateOnFailure = completedExitCode is null;
+            standardErrorTask = ReadStandardErrorAsync(process.StandardError.BaseStream, cancellationToken);
             byte[] readBuffer = ArrayPool<byte>.Shared.Rent(PipeBufferBytes);
             ArrayBufferWriter<byte> recordBuffer = new();
             try
@@ -133,13 +134,15 @@ internal sealed class RipgrepRunner(IProcessPlatform processPlatform) : IRipgrep
 
             if (stoppedEarly && completedExitCode is null)
             {
+                terminateOnFailure = false;
                 await process.TerminateAsync(CancellationToken.None).ConfigureAwait(false);
             }
 
             int exitCode = completedExitCode ??
                 await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            terminateOnFailure = false;
             BoundedStandardError standardError = await standardErrorTask.ConfigureAwait(false);
-            return new RipgrepRunResult(
+            result = new RipgrepRunResult(
                 exitCode,
                 recordsRead,
                 stoppedEarly,
@@ -148,24 +151,34 @@ internal sealed class RipgrepRunner(IProcessPlatform processPlatform) : IRipgrep
                 standardError.Truncated,
                 CompletedBeforeReading: completedExitCode is not null);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            if (completedExitCode is null)
-            {
-                await TryTerminateAsync(process).ConfigureAwait(false);
-            }
-            await IgnoreStandardErrorFailureAsync(standardErrorTask).ConfigureAwait(false);
-            throw;
-        }
         catch
         {
-            if (completedExitCode is null)
+            if (terminateOnFailure)
             {
                 await TryTerminateAsync(process).ConfigureAwait(false);
             }
-            await IgnoreStandardErrorFailureAsync(standardErrorTask).ConfigureAwait(false);
+
+            // Termination itself can fail while rg is blocked on stdout. Close
+            // the kill-on-close Job before waiting for stderr to reach EOF.
+            try
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Propagate the original exception, including cancellation.
+            }
+
+            if (standardErrorTask is not null)
+            {
+                await IgnoreStandardErrorFailureAsync(standardErrorTask).ConfigureAwait(false);
+            }
+
             throw;
         }
+
+        await process.DisposeAsync().ConfigureAwait(false);
+        return result;
     }
 
     private static bool HandleRecord(

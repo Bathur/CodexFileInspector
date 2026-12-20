@@ -189,9 +189,9 @@ internal sealed class WindowsJobProcessPlatform : IProcessPlatform
 
         public int? CompletedExitCode => completedExitCode;
 
-        public StreamReader StandardOutput => process.StandardOutput;
+        public StreamReader StandardOutput { get; } = process.StandardOutput;
 
-        public StreamReader StandardError => process.StandardError;
+        public StreamReader StandardError { get; } = process.StandardError;
 
         public async ValueTask<int> WaitForExitAsync(CancellationToken cancellationToken)
         {
@@ -223,17 +223,18 @@ internal sealed class WindowsJobProcessPlatform : IProcessPlatform
             }
 
             _disposed = true;
-            if (!process.HasExited)
+            // Process leaves accessed redirect readers to the caller. Release
+            // both even when querying the process or waiting for exit fails.
+            using (process)
+            using (StandardOutput)
+            using (StandardError)
             {
                 job.Dispose();
-                await process.WaitForExitAsync().ConfigureAwait(false);
+                if (!process.HasExited)
+                {
+                    await process.WaitForExitAsync().ConfigureAwait(false);
+                }
             }
-            else
-            {
-                job.Dispose();
-            }
-
-            process.Dispose();
         }
     }
 }

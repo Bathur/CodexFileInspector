@@ -14,6 +14,8 @@ internal sealed class TestRipgrepRunner : IRipgrepRunner
 
     public bool OversizedRecord { get; init; }
 
+    public Action? BeforeReturn { get; init; }
+
     public ValueTask<RipgrepRunResult> RunAsync(
         RipgrepRunRequest request,
         RipgrepRecordHandler onRecord,
@@ -32,6 +34,7 @@ internal sealed class TestRipgrepRunner : IRipgrepRunner
             }
         }
 
+        BeforeReturn?.Invoke();
         return ValueTask.FromResult(new RipgrepRunResult(
             ExitCode,
             read,

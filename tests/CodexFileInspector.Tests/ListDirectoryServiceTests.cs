@@ -33,6 +33,27 @@ public sealed class ListDirectoryServiceTests
     }
 
     [Fact]
+    public void Enumeration_preserves_exact_names_and_paths_in_deep_directories()
+    {
+        using TestWorkspace workspace = new();
+        string directory = workspace.PathFor(Path.Combine(new string('a', 150), new string('b', 120)));
+        Directory.CreateDirectory(directory);
+        string file = Path.Combine(directory, "[测试] ①.txt");
+        File.WriteAllText(file, "data");
+        File.SetAttributes(file, FileAttributes.Hidden | FileAttributes.System);
+        string folder = Path.Combine(directory, "subdir");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "nested.txt"), "not a direct child");
+
+        ListDirectoryOutput output = List(directory + Path.DirectorySeparatorChar);
+
+        Assert.Equal(ToolStatus.Success, output.Status);
+        Assert.Equal(2, output.TotalEntries);
+        Assert.Contains(new DirectoryEntry(Path.GetFileName(file), file, DirectoryEntryKind.File), output.Entries!);
+        Assert.Contains(new DirectoryEntry(Path.GetFileName(folder), folder, DirectoryEntryKind.Directory), output.Entries!);
+    }
+
+    [Fact]
     public void Empty_directory_is_a_success()
     {
         using TestWorkspace workspace = new();

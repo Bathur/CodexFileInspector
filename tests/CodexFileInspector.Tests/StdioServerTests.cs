@@ -288,6 +288,7 @@ public sealed class StdioServerTests
 
     private static void AssertWireMetadata(McpClient client, IList<McpClientTool> tools)
     {
+        WireContractSnapshot.AssertMetadata(client, tools);
         Assert.Equal(ServerInstructions.Text, client.ServerInstructions);
         foreach (Tool expected in ToolContractCatalog.Create().Select(tool => tool.ProtocolTool))
         {

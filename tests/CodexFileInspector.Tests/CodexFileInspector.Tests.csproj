@@ -16,5 +16,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\CodexFileInspector\CodexFileInspector.csproj" />
+    <EmbeddedResource Include="WireContract.json" LogicalName="WireContract.json" />
   </ItemGroup>
 </Project>

@@ -26,6 +26,20 @@ public sealed class WindowsProcessPlatformTests
     }
 
     [Fact]
+    public async Task Disposing_the_owner_closes_redirected_streams()
+    {
+        WindowsJobProcessPlatform platform = new();
+        IRunningProcess process = platform.Start(new ProcessStartRequest(
+            BundledRipgrep.RequireExecutable(), ["--no-config", "--version"]));
+        Stream stdout = process.StandardOutput.BaseStream;
+        Stream stderr = process.StandardError.BaseStream;
+        await process.DisposeAsync();
+
+        Assert.False(stdout.CanRead);
+        Assert.False(stderr.CanRead);
+    }
+
+    [Fact]
     public async Task Terminates_a_running_job()
     {
         WindowsJobProcessPlatform platform = new();

@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Console;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Server;
 
@@ -59,6 +60,8 @@ internal static class ServerHost
         // Retain lifecycle/error messages without collecting successful HTTP requests.
         builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
         builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
+        builder.Logging.AddConsoleFormatter<HttpConsoleFormatter, ConsoleFormatterOptions>();
+        builder.Services.Configure<ConsoleLoggerOptions>(options => options.FormatterName = HttpConsoleFormatter.FormatterName);
         configureServices?.Invoke(builder.Services);
         WebApplication application = builder.Build();
         application.Use(async (context, next) =>

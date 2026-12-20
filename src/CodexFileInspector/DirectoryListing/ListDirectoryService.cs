@@ -16,6 +16,7 @@ internal sealed class ListDirectoryService(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
         OutputBudget.EnsurePathFits(request.Path);
 
         FileAttributes attributes = fileSystem.GetAttributes(request.Path);
@@ -29,7 +30,7 @@ internal sealed class ListDirectoryService(
         }
 
         DirectoryChangeStamp before = fileSystem.GetDirectoryChangeStamp(request.Path);
-        int retainCount = checked(request.ResultOffset + request.MaxEntries + 1);
+        int retainCount = checked(request.ResultOffset + request.MaxEntries);
         PriorityQueue<FileSystemEntrySnapshot, FileSystemEntrySnapshot> retained = new(ReverseSnapshotComparer);
         WarningCollector warnings = new();
         int scanned = 0;
@@ -89,6 +90,7 @@ internal sealed class ListDirectoryService(
             warnings.Add(error.Code, error.Message, error.Path);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             DirectoryChangeStamp after = fileSystem.GetDirectoryChangeStamp(request.Path);
@@ -110,17 +112,21 @@ internal sealed class ListDirectoryService(
                 request.Path);
         }
 
-        List<DirectoryEntry> page = retained.UnorderedItems
-            .Select(static item => item.Element)
-            .OrderBy(static item => item, SnapshotComparer)
-            .Skip(request.ResultOffset)
-            .Take(request.MaxEntries)
-            .Select(static item => new DirectoryEntry(item.Name, item.Path, item.Kind))
-            .ToList();
+        cancellationToken.ThrowIfCancellationRequested();
+        // The heap contains the smallest offset + page size entries, largest
+        // first. Leave the skipped prefix in the heap even for deep offsets.
+        List<DirectoryEntry> page = new(Math.Max(0, retained.Count - request.ResultOffset));
+        while (retained.Count > request.ResultOffset)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            FileSystemEntrySnapshot item = retained.Dequeue();
+            page.Add(new DirectoryEntry(item.Name, item.Path, item.Kind));
+        }
+        page.Reverse();
 
         if (incomplete)
         {
-            return FitPartial(request.Path, page, warnings);
+            return FitPartial(request.Path, page, warnings, cancellationToken);
         }
 
         if (request.ResultOffset > 0 && request.ResultOffset >= scanned)
@@ -135,28 +141,13 @@ internal sealed class ListDirectoryService(
         }
 
         bool hasMore = scanned > request.ResultOffset + page.Count;
-        string? truncatedBy = hasMore ? "entry_limit" : null;
-        ListDirectoryOutput output = CreateSuccess(
-            request.Path,
-            request.ResultOffset,
+        ListDirectoryOutput output = OutputBudget.FitPage(
             page,
-            scanned,
-            hasMore,
-            truncatedBy);
-
-        while (page.Count > 1 && !Fits(output))
-        {
-            page.RemoveAt(page.Count - 1);
-            hasMore = true;
-            truncatedBy = "byte_budget";
-            output = CreateSuccess(
-                request.Path,
-                request.ResultOffset,
-                page,
-                scanned,
-                hasMore,
-                truncatedBy);
-        }
+            static entry => entry.Path,
+            (entries, cut) => CreateSuccess(request.Path, request.ResultOffset, entries, scanned,
+                cut || hasMore, cut ? "byte_budget" : hasMore ? "entry_limit" : null),
+            ToolJsonContext.Default.ListDirectoryOutput,
+            cancellationToken);
 
         if (!Fits(output))
         {
@@ -168,28 +159,30 @@ internal sealed class ListDirectoryService(
                 actual: ToolResultFactory.GetCanonicalByteCount(output, ToolJsonContext.Default.ListDirectoryOutput));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return output;
     }
 
     private static ListDirectoryOutput FitPartial(
         string path,
-        List<DirectoryEntry> entries,
-        WarningCollector warningCollector)
+        List<DirectoryEntry> page,
+        WarningCollector warningCollector,
+        CancellationToken cancellationToken)
     {
         List<ToolWarning> warnings = warningCollector.Items.ToList();
         int warningsOmitted = warningCollector.Omitted;
-        string? truncatedBy = null;
-        ListDirectoryOutput output = CreatePartial(path, entries, warnings, warningsOmitted, truncatedBy);
-
-        while (entries.Count > 0 && !Fits(output))
-        {
-            entries.RemoveAt(entries.Count - 1);
-            truncatedBy = "byte_budget";
-            output = CreatePartial(path, entries, warnings, warningsOmitted, truncatedBy);
-        }
+        ListDirectoryOutput output = OutputBudget.FitPage(
+            page,
+            static entry => entry.Path,
+            (items, cut) => CreatePartial(path, items, warnings, warningsOmitted, cut ? "byte_budget" : null),
+            ToolJsonContext.Default.ListDirectoryOutput,
+            cancellationToken);
+        IReadOnlyList<DirectoryEntry> entries = output.Entries!;
+        string? truncatedBy = output.TruncatedBy;
 
         while (warnings.Count > 1 && !Fits(output))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             warnings.RemoveAt(warnings.Count - 1);
             warningsOmitted++;
             output = CreatePartial(path, entries, warnings, warningsOmitted, truncatedBy);
@@ -210,6 +203,7 @@ internal sealed class ListDirectoryService(
             ToolWarning bestWarning = warning with { Message = string.Empty, Path = null };
             while (low <= high)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 int middle = low + ((high - low) / 2);
                 string message = Utf8Budget.Truncate(warning.Message, middle, out _);
                 ToolWarning candidateWarning = warning with { Message = message, Path = null };
@@ -247,6 +241,7 @@ internal sealed class ListDirectoryService(
                 limit: ToolBudgets.CanonicalResultBytes);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return output;
     }
 

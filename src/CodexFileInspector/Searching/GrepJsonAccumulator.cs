@@ -15,29 +15,26 @@ internal sealed record GrepLineData(
     bool IsSelectedMatch,
     int OccurrenceCount);
 
-internal sealed record GrepSelectedMatch(
-    string Path,
-    long LineNumber,
-    GrepExcerpt Excerpt,
-    int OccurrenceCount);
-
 internal sealed class GrepJsonAccumulator(
     GrepRequest request,
     string workingDirectory,
     IFileSystemPlatform fileSystem,
-    WarningCollector warnings)
+    WarningCollector warnings,
+    CancellationToken cancellationToken)
 {
     private const int RetainedContextBytesMaximum = 2 * 1024 * 1024;
     private const int RetainedContextLinesMaximum = 10_000;
 
     private readonly Queue<GrepLineData> _priorLines = new();
     private readonly Dictionary<GrepLineKey, GrepLineData> _lines = new();
-    private readonly List<GrepSelectedMatch> _selectedMatches = [];
+    private readonly List<GrepLineData> _selectedMatches = [];
     private readonly List<string> _matchingFiles = [];
     private readonly List<GrepFileCount> _countPage = [];
     private readonly List<long> _selectedLinesInCurrentFile = [];
     private readonly HashSet<GrepLineKey> _preRemovedContext = [];
     private string? _currentLinePath;
+    private string? _lastRawPath;
+    private string? _lastNormalizedPath;
     private string? _lastSelectedPath;
     private string? _lastMatchingFilePath;
     private long _lastSelectedLine;
@@ -50,7 +47,7 @@ internal sealed class GrepJsonAccumulator(
     private int _retainedContextBytes;
     private int _retainedContextLines;
 
-    public IReadOnlyList<GrepSelectedMatch> SelectedMatches => _selectedMatches;
+    public IReadOnlyList<GrepLineData> SelectedMatches => _selectedMatches;
 
     public IReadOnlyDictionary<GrepLineKey, GrepLineData> Lines => _lines;
 
@@ -74,6 +71,7 @@ internal sealed class GrepJsonAccumulator(
 
     public bool Handle(ReadOnlySpan<byte> record)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         JsonDocument document;
         try
         {
@@ -139,10 +137,9 @@ internal sealed class GrepJsonAccumulator(
             ResetCurrentFile(path);
         }
 
-        string line = StripOneLineTerminator(rawLine);
-        GrepExcerpt prefixExcerpt = GrepExcerptFactory.Prefix(line);
         int occurrenceCount = 0;
-        GrepExcerpt matchExcerpt = prefixExcerpt;
+        int start = 0;
+        int end = 0;
 
         if (isMatch)
         {
@@ -156,9 +153,8 @@ internal sealed class GrepJsonAccumulator(
             }
 
             JsonElement first = submatches[0];
-            int start = first.GetProperty("start").GetInt32();
-            int end = first.GetProperty("end").GetInt32();
-            matchExcerpt = GrepExcerptFactory.AroundFirstMatch(line, start, end);
+            start = first.GetProperty("start").GetInt32();
+            end = first.GetProperty("end").GetInt32();
             if (request.OutputMode is not GrepOutputMode.Count)
             {
                 _matchingLines++;
@@ -176,37 +172,37 @@ internal sealed class GrepJsonAccumulator(
 
         if (selected)
         {
-            GrepSelectedMatch selectedMatch = new(path, lineNumber, matchExcerpt, occurrenceCount);
-            _selectedMatches.Add(selectedMatch);
-            _selectedLinesInCurrentFile.Add(lineNumber);
-            foreach (GrepLineData prior in _priorLines)
+            GrepExcerpt matchExcerpt = GrepExcerptFactory.AroundFirstMatch(StripOneLineTerminator(rawLine), start, end);
+            GrepLineData selectedLine = new(path, lineNumber, matchExcerpt, true, occurrenceCount);
+            _selectedMatches.Add(selectedLine);
+            if (request.ContextLines > 0)
             {
-                if (prior.LineNumber >= lineNumber - request.ContextLines)
+                _selectedLinesInCurrentFile.Add(lineNumber);
+                foreach (GrepLineData prior in _priorLines)
                 {
-                    AddLine(prior);
+                    if (!prior.IsSelectedMatch && prior.LineNumber >= lineNumber - request.ContextLines)
+                    {
+                        AddLine(prior);
+                    }
                 }
+
+                AddLine(selectedLine);
+                EnqueuePrior(selectedLine);
             }
 
-            GrepLineData selectedLine = new(path, lineNumber, matchExcerpt, true, occurrenceCount);
-            AddLine(selectedLine);
             _lastSelectedPath = path;
             _lastSelectedLine = lineNumber;
         }
-        else
+        else if (request.ContextLines > 0)
         {
+            GrepExcerpt prefixExcerpt = GrepExcerptFactory.Prefix(StripOneLineTerminator(rawLine));
             GrepLineData contextLine = new(path, lineNumber, prefixExcerpt, false, 0);
             if (IsWithinSelectedContext(lineNumber))
             {
                 AddLine(contextLine);
             }
+            EnqueuePrior(contextLine);
         }
-
-        EnqueuePrior(new GrepLineData(
-            path,
-            lineNumber,
-            selected ? matchExcerpt : prefixExcerpt,
-            selected,
-            selected ? occurrenceCount : 0));
 
         if (request.OutputMode is GrepOutputMode.FilesWithMatches && isMatch)
         {
@@ -328,11 +324,6 @@ internal sealed class GrepJsonAccumulator(
 
     private void EnqueuePrior(GrepLineData line)
     {
-        if (request.ContextLines == 0)
-        {
-            return;
-        }
-
         _priorLines.Enqueue(line);
         while (_priorLines.Count > request.ContextLines)
         {
@@ -377,11 +368,13 @@ internal sealed class GrepJsonAccumulator(
 
         IReadOnlyList<GrepLineKey> removalOrder = GrepBlockBuilder.ContextRemovalOrder(
             _selectedMatches,
-            _lines);
+            _lines,
+            cancellationToken);
         int targetBytes = (RetainedContextBytesMaximum * 9) / 10;
         int targetLines = (RetainedContextLinesMaximum * 9) / 10;
         foreach (GrepLineKey key in removalOrder)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (_retainedContextBytes <= targetBytes && _retainedContextLines <= targetLines)
             {
                 break;
@@ -405,12 +398,21 @@ internal sealed class GrepJsonAccumulator(
 
     private bool TryReadPath(JsonElement pathElement, out string path)
     {
-        if (!TryReadText(pathElement, out string rawPath))
+        if (!pathElement.TryGetProperty("text", out JsonElement value) || value.ValueKind != JsonValueKind.String)
         {
             path = string.Empty;
             return false;
         }
 
+        // Adjacent rg events usually repeat the same path. Reuse only the
+        // validated spelling for this request, never any filesystem state.
+        if (_lastNormalizedPath is not null && value.ValueEquals(_lastRawPath))
+        {
+            path = _lastNormalizedPath;
+            return true;
+        }
+
+        string rawPath = value.GetString()!;
         try
         {
             path = fileSystem.NormalizeAbsolutePath(
@@ -418,6 +420,8 @@ internal sealed class GrepJsonAccumulator(
                     ? rawPath
                     : Path.Combine(workingDirectory, rawPath));
             OutputBudget.EnsurePathFits(path);
+            _lastRawPath = rawPath;
+            _lastNormalizedPath = path;
             return true;
         }
         catch (Exception exception) when (exception is ArgumentException or ToolExecutionException)

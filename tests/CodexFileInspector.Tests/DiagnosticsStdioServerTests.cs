@@ -195,6 +195,7 @@ public sealed class DiagnosticsStdioServerTests
         Assert.NotNull(expected.StructuredContent);
         Assert.NotNull(actual.StructuredContent);
         JsonElement content = actual.StructuredContent.Value;
+        WireContractSnapshot.AssertOutput(call.Tool, content);
         Assert.Equal(call.Status, content.GetProperty("status").GetString());
         Assert.True(JsonElement.DeepEquals(expected.StructuredContent.Value, content));
         TextContentBlock text = Assert.IsType<TextContentBlock>(Assert.Single(actual.Content));

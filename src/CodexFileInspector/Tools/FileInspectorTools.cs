@@ -38,11 +38,12 @@ public static class FileInspectorTools
         CancellationToken cancellationToken = default)
     {
         ReadFileRequest arguments = new(path, start_line, line_count);
+        ReadFileRequest? request = null;
         try
         {
             ToolRequestValidator validator = services.GetRequiredService<ToolRequestValidator>();
             ReadFileService reader = services.GetRequiredService<ReadFileService>();
-            ReadFileRequest request = validator.Validate(arguments);
+            request = validator.Validate(arguments);
             ReadFileOutput output = await reader.ReadAsync(request, cancellationToken).ConfigureAwait(false);
             return ToolDiagnostics.CreateResult(output, ToolJsonContext.Default.ReadFileOutput, services, "read_file", arguments);
         }
@@ -56,7 +57,7 @@ public static class FileInspectorTools
             ReadFileOutput output = new()
             {
                 Status = ToolStatus.Error,
-                Error = ToolExceptionMapper.Map(exception, path),
+                Error = ToolExceptionMapper.Map(exception, request?.Path),
             };
             return ToolDiagnostics.CreateResult(output, ToolJsonContext.Default.ReadFileOutput, services, "read_file", arguments, exception);
         }
@@ -83,11 +84,12 @@ public static class FileInspectorTools
         CancellationToken cancellationToken = default)
     {
         ListDirectoryRequest arguments = new(path, result_offset, max_entries);
+        ListDirectoryRequest? request = null;
         try
         {
             ToolRequestValidator validator = services.GetRequiredService<ToolRequestValidator>();
             ListDirectoryService lister = services.GetRequiredService<ListDirectoryService>();
-            ListDirectoryRequest request = validator.Validate(arguments);
+            request = validator.Validate(arguments);
             ListDirectoryOutput output = lister.List(request, cancellationToken);
             return ToolDiagnostics.CreateResult(output, ToolJsonContext.Default.ListDirectoryOutput, services, "list_directory", arguments);
         }
@@ -101,7 +103,7 @@ public static class FileInspectorTools
             ListDirectoryOutput output = new()
             {
                 Status = ToolStatus.Error,
-                Error = ToolExceptionMapper.Map(exception, path),
+                Error = ToolExceptionMapper.Map(exception, request?.Path),
             };
             return ToolDiagnostics.CreateResult(output, ToolJsonContext.Default.ListDirectoryOutput, services, "list_directory", arguments, exception);
         }
@@ -140,11 +142,12 @@ public static class FileInspectorTools
         GlobRequest arguments = new(
             path, include_globs, exclude_globs, case_sensitive, include_hidden,
             respect_ignore_files, result_offset, max_results);
+        GlobRequest? request = null;
         try
         {
             ToolRequestValidator validator = services.GetRequiredService<ToolRequestValidator>();
             GlobService finder = services.GetRequiredService<GlobService>();
-            GlobRequest request = validator.Validate(arguments);
+            request = validator.Validate(arguments);
             GlobOutput output = await finder.FindAsync(request, cancellationToken).ConfigureAwait(false);
             return ToolDiagnostics.CreateResult(output, ToolJsonContext.Default.GlobOutput, services, "glob", arguments);
         }
@@ -158,7 +161,7 @@ public static class FileInspectorTools
             GlobOutput output = new()
             {
                 Status = ToolStatus.Error,
-                Error = ToolExceptionMapper.Map(exception, path),
+                Error = ToolExceptionMapper.Map(exception, request?.Path),
             };
             return ToolDiagnostics.CreateResult(output, ToolJsonContext.Default.GlobOutput, services, "glob", arguments, exception);
         }
@@ -205,11 +208,12 @@ public static class FileInspectorTools
         GrepRequest arguments = new(
             path, pattern, pattern_kind, case_sensitive, output_mode, include_globs, exclude_globs,
             include_hidden, respect_ignore_files, context_lines, result_offset, max_results);
+        GrepRequest? request = null;
         try
         {
             ToolRequestValidator validator = services.GetRequiredService<ToolRequestValidator>();
             GrepService searcher = services.GetRequiredService<GrepService>();
-            GrepRequest request = validator.Validate(arguments);
+            request = validator.Validate(arguments);
             GrepOutput output = await searcher.SearchAsync(request, cancellationToken).ConfigureAwait(false);
             return ToolDiagnostics.CreateResult(output, ToolJsonContext.Default.GrepOutput, services, "grep", arguments);
         }
@@ -223,7 +227,7 @@ public static class FileInspectorTools
             GrepOutput output = new()
             {
                 Status = ToolStatus.Error,
-                Error = ToolExceptionMapper.Map(exception, path),
+                Error = ToolExceptionMapper.Map(exception, request?.Path),
             };
             return ToolDiagnostics.CreateResult(output, ToolJsonContext.Default.GrepOutput, services, "grep", arguments, exception);
         }

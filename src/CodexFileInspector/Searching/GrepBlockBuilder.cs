@@ -3,237 +3,242 @@ using CodexFileInspector.Contracts;
 
 namespace CodexFileInspector.Searching;
 
-internal static class GrepBlockBuilder
+// Input is in rg's stable file order, with increasing line numbers within each
+// file. Only the full selection can keep original context. After that context
+// is exhausted, shrinking the match prefix can demote one more match at a time.
+internal sealed class GrepBlockBuilder(
+    GrepJsonAccumulator data,
+    int contextLines,
+    CancellationToken cancellationToken)
 {
-    public static IReadOnlyList<GrepMatchBlock> Build(
-        IReadOnlyList<GrepSelectedMatch> selectedMatches,
-        IReadOnlyDictionary<GrepLineKey, GrepLineData> availableLines,
-        int contextLines,
-        IReadOnlySet<GrepLineKey> removedContext)
+    private readonly IReadOnlyList<GrepLineData> _matches = data.SelectedMatches;
+    private readonly Dictionary<GrepLineKey, int> _removalRanks = [];
+    private IReadOnlyList<GrepLineData>? _orderedLines;
+
+    public int ContextCount => _removalRanks.Count;
+
+    // The first removal in a gap between hits can split their block and add a
+    // second copy of the path. Mark these steps before searching monotone runs.
+    public Queue<(int Rank, int PathLength)> PrepareContextCuts()
     {
-        List<GrepMatchBlock> blocks = [];
-        // GroupBy preserves the selected ripgrep file order used by offsets and budget trimming.
-        foreach (IGrouping<string, GrepSelectedMatch> fileGroup in selectedMatches
-                     .GroupBy(static match => match.Path, StringComparer.Ordinal))
+        IReadOnlyList<GrepLineKey> order = ContextRemovalOrder(_matches, data.Lines, cancellationToken);
+        for (int i = 0; i < order.Count; i++)
         {
-            GrepSelectedMatch[] fileMatches = fileGroup.OrderBy(static match => match.LineNumber).ToArray();
-            Dictionary<long, GrepSelectedMatch> matchByLine = fileMatches.ToDictionary(static match => match.LineNumber);
-            List<LineInterval> intervals = MergeIntervals(fileMatches, contextLines);
-            GrepLineData[] fileLines = availableLines
-                .Where(pair => StringComparer.Ordinal.Equals(pair.Key.Path, fileGroup.Key))
-                .Where(pair => matchByLine.ContainsKey(pair.Key.LineNumber) || !removedContext.Contains(pair.Key))
-                .Select(static pair => pair.Value)
-                .OrderBy(static line => line.LineNumber)
-                .ToArray();
+            _removalRanks.Add(order[i], i + 1);
+        }
 
-            foreach (LineInterval interval in intervals)
+        List<(int Rank, int PathLength)> splits = [];
+        for (int i = 1; i < _matches.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GrepLineData before = _matches[i - 1];
+            GrepLineData after = _matches[i];
+            if (before.Path != after.Path || after.LineNumber - before.LineNumber > 2 * contextLines + 1)
             {
-                SortedDictionary<long, GrepLineData> intervalLines = new();
-                foreach (GrepLineData line in fileLines)
+                continue;
+            }
+
+            int first = int.MaxValue;
+            for (long number = before.LineNumber + 1; number < after.LineNumber; number++)
+            {
+                if (_removalRanks.TryGetValue(new(before.Path, number), out int rank))
                 {
-                    if (line.LineNumber < interval.Start)
-                    {
-                        continue;
-                    }
-
-                    if (line.LineNumber > interval.End)
-                    {
-                        break;
-                    }
-
-                    intervalLines[line.LineNumber] = line;
+                    first = Math.Min(first, rank);
                 }
+            }
 
-                foreach (GrepSelectedMatch match in fileMatches.Where(
-                             match => match.LineNumber >= interval.Start && match.LineNumber <= interval.End))
-                {
-                    intervalLines[match.LineNumber] = new GrepLineData(
-                        match.Path,
-                        match.LineNumber,
-                        match.Excerpt,
-                        true,
-                        match.OccurrenceCount);
-                }
-
-                bool intervalContextTruncated = removedContext.Any(
-                    key => StringComparer.Ordinal.Equals(key.Path, fileGroup.Key) &&
-                           key.LineNumber >= interval.Start &&
-                           key.LineNumber <= interval.End);
-                AddContiguousBlocks(
-                    blocks,
-                    fileGroup.Key,
-                    intervalLines.Values,
-                    matchByLine,
-                    intervalContextTruncated);
+            if (first != int.MaxValue)
+            {
+                splits.Add((first, before.Path.Length));
             }
         }
 
+        splits.Sort();
+        return new(splits);
+    }
+
+    public IReadOnlyList<GrepMatchBlock> Build(int count, int removed = 0, bool retainNext = false)
+    {
+        bool full = count == _matches.Count;
+        IReadOnlyList<GrepLineData> rows = full && contextLines > 0
+            ? _orderedLines ??= CollectLines()
+            : _matches;
+        int limit = full ? rows.Count : count + (retainNext ? 1 : 0);
+        List<GrepMatchBlock> blocks = [];
+        int start = 0;
+        for (int i = 0; i < limit; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GrepLineData row = rows[i];
+            if (!row.IsSelectedMatch && removed > 0 && _removalRanks[new(row.Path, row.LineNumber)] <= removed)
+            {
+                AppendBlock(start, i);
+                start = i + 1;
+            }
+            else if (i > start && (rows[i - 1].Path != row.Path || rows[i - 1].LineNumber + 1 != row.LineNumber))
+            {
+                AppendBlock(start, i);
+                start = i;
+            }
+        }
+
+        AppendBlock(start, limit);
         return blocks;
+
+        void AppendBlock(int begin, int end)
+        {
+            if (begin == end)
+            {
+                return;
+            }
+
+            List<GrepMatchLine> hits = [];
+            for (int i = begin; i < end; i++)
+            {
+                if (rows[i].IsSelectedMatch && (full || i < count))
+                {
+                    hits.Add(new(rows[i].LineNumber, rows[i].OccurrenceCount));
+                }
+            }
+
+            if (hits.Count == 0)
+            {
+                return;
+            }
+
+            GrepLineData first = rows[begin];
+            GrepLineData last = rows[end - 1];
+            // Check only the windows belonging to this final contiguous block.
+            // A gap elsewhere in the original merged interval is irrelevant.
+            bool truncated = contextLines > 0 &&
+                (LostContext(first.Path, Math.Max(1, hits[0].LineNumber - contextLines), first.LineNumber - 1) ||
+                 LostContext(first.Path, last.LineNumber + 1, hits[^1].LineNumber + contextLines));
+
+            StringBuilder content = new();
+            List<LineTruncation> truncations = [];
+            for (int i = begin; i < end; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                GrepLineData row = rows[i];
+                if (i > begin)
+                {
+                    content.Append('\n');
+                }
+
+                content.Append('L').Append(row.LineNumber).Append(": ").Append(row.Excerpt.Text);
+                if (row.Excerpt.IsTruncated)
+                {
+                    truncations.Add(new(row.LineNumber, row.Excerpt.ReturnedUtf8Bytes, row.Excerpt.TotalUtf8Bytes));
+                }
+            }
+
+            blocks.Add(new(first.Path, first.LineNumber, last.LineNumber, content.ToString(), hits, truncations, truncated));
+        }
+
+        bool LostContext(string path, long from, long through)
+        {
+            for (long number = from; number <= through; number++)
+            {
+                GrepLineKey key = new(path, number);
+                if (data.PreRemovedContext.Contains(key))
+                {
+                    return true;
+                }
+
+                if (full)
+                {
+                    if (removed > 0 && _removalRanks.TryGetValue(key, out int rank) && rank <= removed)
+                    {
+                        return true;
+                    }
+                }
+                else if (data.Lines.TryGetValue(key, out GrepLineData? row))
+                {
+                    GrepLineData tail = _matches[count - 1];
+                    if (!row.IsSelectedMatch || (tail.Path == path && number > tail.LineNumber &&
+                        !(retainNext && number == _matches[count].LineNumber)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private List<GrepLineData> CollectLines()
+    {
+        // Walk each selected window only once, including overlaps. No resorting
+        // all files or rescanning the dictionary per interval on each probe.
+        List<GrepLineData> rows = new(data.Lines.Count);
+        string? previousPath = null;
+        long previousEnd = 0;
+        foreach (GrepLineData match in _matches)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            long start = Math.Max(1, match.LineNumber - contextLines);
+            if (match.Path == previousPath)
+            {
+                start = Math.Max(previousEnd + 1, start);
+            }
+
+            previousEnd = match.LineNumber + contextLines;
+            previousPath = match.Path;
+            for (long number = start; number <= previousEnd; number++)
+            {
+                if (data.Lines.TryGetValue(new(match.Path, number), out GrepLineData? row))
+                {
+                    rows.Add(row);
+                }
+            }
+        }
+
+        return rows;
     }
 
     public static IReadOnlyList<GrepLineKey> ContextRemovalOrder(
-        IReadOnlyList<GrepSelectedMatch> selectedMatches,
-        IReadOnlyDictionary<GrepLineKey, GrepLineData> availableLines)
+        IReadOnlyList<GrepLineData> selectedMatches,
+        IReadOnlyDictionary<GrepLineKey, GrepLineData> availableLines,
+        CancellationToken cancellationToken)
     {
         Dictionary<string, long[]> selectedByPath = selectedMatches
             .GroupBy(static match => match.Path, StringComparer.Ordinal)
             .ToDictionary(
                 static group => group.Key,
-                static group => group.Select(match => match.LineNumber).Order().ToArray(),
+                static group => group.Select(match => match.LineNumber).ToArray(),
                 StringComparer.Ordinal);
 
-        return availableLines
-            .Where(pair => selectedByPath.TryGetValue(pair.Key.Path, out long[]? selectedLines) &&
-                           selectedLines.BinarySearch(pair.Key.LineNumber) < 0)
-            .Select(pair => new
-            {
-                pair.Key,
-                Distance = DistanceToNearest(pair.Key.LineNumber, selectedByPath[pair.Key.Path]),
-            })
-            .OrderByDescending(static item => item.Distance)
-            .ThenByDescending(static item => item.Key.Path, StablePathComparer.Instance)
-            .ThenByDescending(static item => item.Key.LineNumber)
-            .Select(static item => item.Key)
-            .ToArray();
-    }
-
-    private static List<LineInterval> MergeIntervals(
-        IReadOnlyList<GrepSelectedMatch> matches,
-        int contextLines)
-    {
-        List<LineInterval> intervals = [];
-        foreach (GrepSelectedMatch match in matches)
+        List<(GrepLineKey Key, long Distance)> order = [];
+        foreach ((GrepLineKey key, GrepLineData line) in availableLines)
         {
-            long start = Math.Max(1, match.LineNumber - contextLines);
-            long end = match.LineNumber + contextLines;
-            if (intervals.Count == 0 || start > intervals[^1].End + 1)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (line.IsSelectedMatch)
             {
-                intervals.Add(new LineInterval(start, end));
-            }
-            else
-            {
-                intervals[^1] = intervals[^1] with { End = Math.Max(intervals[^1].End, end) };
-            }
-        }
-
-        return intervals;
-    }
-
-    private static void AddContiguousBlocks(
-        List<GrepMatchBlock> destination,
-        string path,
-        IEnumerable<GrepLineData> lines,
-        IReadOnlyDictionary<long, GrepSelectedMatch> matchByLine,
-        bool contextTruncated)
-    {
-        List<GrepLineData> contiguous = [];
-        foreach (GrepLineData line in lines)
-        {
-            if (contiguous.Count > 0 && line.LineNumber != contiguous[^1].LineNumber + 1)
-            {
-                AddBlockIfMatched(destination, path, contiguous, matchByLine, contextTruncated);
-                contiguous.Clear();
+                continue;
             }
 
-            contiguous.Add(line);
+            long[] selected = selectedByPath[key.Path];
+            int index = ~Array.BinarySearch(selected, key.LineNumber);
+            long before = index > 0 ? key.LineNumber - selected[index - 1] : long.MaxValue;
+            long after = index < selected.Length ? selected[index] - key.LineNumber : long.MaxValue;
+            order.Add((key, Math.Min(before, after)));
         }
 
-        AddBlockIfMatched(destination, path, contiguous, matchByLine, contextTruncated);
-    }
-
-    private static void AddBlockIfMatched(
-        List<GrepMatchBlock> destination,
-        string path,
-        IReadOnlyList<GrepLineData> lines,
-        IReadOnlyDictionary<long, GrepSelectedMatch> matchByLine,
-        bool contextTruncated)
-    {
-        if (lines.Count == 0)
+        order.Sort(static (left, right) =>
         {
-            return;
-        }
-
-        GrepMatchLine[] matchLines = lines
-            .Where(line => matchByLine.ContainsKey(line.LineNumber))
-            .Select(line => matchByLine[line.LineNumber])
-            .Select(static match => new GrepMatchLine(match.LineNumber, match.OccurrenceCount))
-            .ToArray();
-        if (matchLines.Length == 0)
-        {
-            return;
-        }
-
-        string content = string.Join('\n', lines.Select(static line => $"L{line.LineNumber}: {line.Excerpt.Text}"));
-        LineTruncation[] truncations = lines
-            .Where(static line => line.Excerpt.IsTruncated)
-            .Select(static line => new LineTruncation(
-                line.LineNumber,
-                line.Excerpt.ReturnedUtf8Bytes,
-                line.Excerpt.TotalUtf8Bytes))
-            .ToArray();
-        destination.Add(new GrepMatchBlock(
-            path,
-            lines[0].LineNumber,
-            lines[^1].LineNumber,
-            content,
-            matchLines,
-            truncations,
-            contextTruncated));
-    }
-
-    private static long DistanceToNearest(long lineNumber, IReadOnlyList<long> selectedLines)
-    {
-        int index = selectedLines.BinarySearch(lineNumber);
-        if (index >= 0)
-        {
-            return 0;
-        }
-
-        index = ~index;
-        long before = index > 0 ? lineNumber - selectedLines[index - 1] : long.MaxValue;
-        long after = index < selectedLines.Count ? selectedLines[index] - lineNumber : long.MaxValue;
-        return Math.Min(before, after);
-    }
-
-    private sealed class StablePathComparer : IComparer<string>
-    {
-        public static StablePathComparer Instance { get; } = new();
-
-        public int Compare(string? x, string? y)
-        {
-            int comparison = StringComparer.OrdinalIgnoreCase.Compare(x, y);
-            return comparison != 0 ? comparison : StringComparer.Ordinal.Compare(x, y);
-        }
-    }
-
-    private sealed record LineInterval(long Start, long End);
-}
-
-internal static class ReadOnlyListBinarySearchExtensions
-{
-    public static int BinarySearch(this IReadOnlyList<long> values, long value)
-    {
-        int low = 0;
-        int high = values.Count - 1;
-        while (low <= high)
-        {
-            int middle = low + ((high - low) / 2);
-            long candidate = values[middle];
-            if (candidate == value)
+            int comparison = right.Distance.CompareTo(left.Distance);
+            if (comparison == 0)
             {
-                return middle;
+                comparison = StringComparer.OrdinalIgnoreCase.Compare(right.Key.Path, left.Key.Path);
             }
-
-            if (candidate < value)
+            if (comparison == 0)
             {
-                low = middle + 1;
+                comparison = StringComparer.Ordinal.Compare(right.Key.Path, left.Key.Path);
             }
-            else
-            {
-                high = middle - 1;
-            }
-        }
-
-        return ~low;
+            return comparison == 0 ? right.Key.LineNumber.CompareTo(left.Key.LineNumber) : comparison;
+        });
+        cancellationToken.ThrowIfCancellationRequested();
+        return order.Select(static item => item.Key).ToArray();
     }
 }

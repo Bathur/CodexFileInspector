@@ -85,6 +85,117 @@ public sealed class ValidationStdioServerTests
         Assert.Equal(output.GetRawText(), text.Text);
     }
 
+    [Theory]
+    [InlineData("2025-06-18")]
+    [InlineData("2026-07-28")]
+    public async Task Errors_use_only_validated_logical_paths(string protocolVersion)
+    {
+        using TestWorkspace workspace = new();
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        await using McpClient client = await CreateClientAsync(workspace, protocolVersion, timeout.Token);
+        foreach (string tool in new[] { "read_file", "list_directory", "grep", "glob" })
+        {
+            Dictionary<string, object?> args = new() { ["path"] = workspace.PathFor(@".\missing.txt") };
+            if (tool == "grep")
+            {
+                args["pattern"] = "match";
+                args["pattern_kind"] = "literal";
+            }
+            else if (tool == "glob")
+            {
+                args["include_globs"] = new[] { "*.txt" };
+            }
+
+            CallToolResult missing = await client.CallToolAsync(tool, args, cancellationToken: timeout.Token);
+            JsonElement error = missing.StructuredContent!.Value.GetProperty("error");
+            Assert.Equal("path_missing", error.GetProperty("code").GetString());
+            Assert.Equal(workspace.PathFor("missing.txt"), error.GetProperty("path").GetString());
+
+            args["path"] = "unvalidated";
+            args[tool == "read_file" ? "line_count" : tool == "list_directory" ? "max_entries" : "max_results"] = 0;
+            CallToolResult invalid = await client.CallToolAsync(tool, args, cancellationToken: timeout.Token);
+            error = invalid.StructuredContent!.Value.GetProperty("error");
+            Assert.Equal("invalid_argument", error.GetProperty("code").GetString());
+            Assert.False(error.TryGetProperty("path", out _));
+        }
+    }
+
+    [Theory]
+    [InlineData("2025-06-18")]
+    [InlineData("2026-07-28")]
+    public async Task Inert_globs_fail_explicitly_while_literal_hash_patterns_work(string protocolVersion)
+    {
+        using TestWorkspace workspace = new();
+        await File.WriteAllTextAsync(workspace.PathFor("normal.txt"), "match");
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        await using McpClient client = await CreateClientAsync(workspace, protocolVersion, timeout.Token);
+        foreach (string tool in new[] { "grep", "glob" })
+        {
+            Dictionary<string, object?> args = new()
+            {
+                ["path"] = workspace.Root,
+                ["include_globs"] = new[] { "*.txt" },
+            };
+            if (tool == "grep")
+            {
+                args["pattern_kind"] = "literal";
+                args["pattern"] = "match";
+                args["output_mode"] = "files_with_matches";
+            }
+
+            foreach ((string field, string glob) in new[]
+            {
+                ("include_globs", "#*.txt"), ("include_globs", "  "), ("exclude_globs", "\t\u00a0"),
+            })
+            {
+                args[field] = new[] { "*.cs", glob };
+                CallToolResult invalid = await client.CallToolAsync(tool, args, cancellationToken: timeout.Token);
+                Assert.True(invalid.IsError);
+                JsonElement error = invalid.StructuredContent!.Value.GetProperty("error");
+                Assert.Equal("invalid_pattern", error.GetProperty("code").GetString());
+                Assert.False(error.GetProperty("retryable").GetBoolean());
+                Assert.Equal(field, error.GetProperty("field").GetString());
+                Assert.Equal(1, error.GetProperty("index").GetInt32());
+                if (glob.StartsWith('#'))
+                {
+                    Assert.Contains("[#]", error.GetProperty("message").GetString());
+                }
+
+                args.Remove(field);
+                args["include_globs"] = new[] { "*.txt" };
+            }
+
+            args["include_globs"] = new[] { "[#]*.txt" };
+            CallToolResult absent = await client.CallToolAsync(tool, args, cancellationToken: timeout.Token);
+            Assert.Empty(absent.StructuredContent!.Value.GetProperty("paths").EnumerateArray());
+            string literal = workspace.PathFor("#literal.txt");
+            await File.WriteAllTextAsync(literal, "match");
+            CallToolResult found = await client.CallToolAsync(tool, args, cancellationToken: timeout.Token);
+            Assert.Equal(literal, Assert.Single(found.StructuredContent!.Value.GetProperty("paths").EnumerateArray()).GetString());
+
+            args["include_globs"] = new[] { "*.txt" };
+            args["exclude_globs"] = new[] { "#*.txt" };
+            CallToolResult excluded = await client.CallToolAsync(tool, args, cancellationToken: timeout.Token);
+            Assert.Equal(workspace.PathFor("normal.txt"),
+                Assert.Single(excluded.StructuredContent!.Value.GetProperty("paths").EnumerateArray()).GetString());
+            File.Delete(literal);
+        }
+    }
+
+    private static async Task<McpClient> CreateClientAsync(
+        TestWorkspace workspace, string protocolVersion, CancellationToken cancellationToken) =>
+        await McpClient.CreateAsync(
+            new StdioClientTransport(new StdioClientTransportOptions
+            {
+                Command = ResolveServerExecutable(),
+                WorkingDirectory = workspace.Root,
+                InheritEnvironmentVariables = false,
+                EnvironmentVariables = StdioClientTransportOptions.GetDefaultEnvironmentVariables(),
+                ShutdownTimeout = TimeSpan.FromSeconds(5),
+            }),
+            new McpClientOptions { ProtocolVersion = protocolVersion },
+            cancellationToken: cancellationToken);
+
     private static string ResolveServerExecutable() =>
         Environment.GetEnvironmentVariable("CODEX_FILE_INSPECTOR_SERVER_PATH") is { Length: > 0 } configured
             ? Path.GetFullPath(configured)

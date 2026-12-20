@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using CodexFileInspector.Tools;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -29,6 +30,7 @@ public sealed class HttpServerTests
         await using McpClient client = await CreateClientAsync(server.Endpoint, http, protocolVersion, timeout.Token);
 
         IList<McpClientTool> tools = await client.ListToolsAsync(cancellationToken: timeout.Token);
+        WireContractSnapshot.AssertMetadata(client, tools);
         Assert.Equal(["glob", "grep", "list_directory", "read_file"],
             tools.Select(tool => tool.Name).Order(StringComparer.Ordinal));
         Assert.Equal(ServerInstructions.Text, client.ServerInstructions);
@@ -90,6 +92,60 @@ public sealed class HttpServerTests
         AssertCanonicalText(missing);
         Assert.DoesNotContain("Request starting", server.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("sample.txt", server.Output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("2025-06-18")]
+    [InlineData("2026-07-28")]
+    public async Task Optional_resource_list_probes_keep_the_protocol_error_without_console_warnings(string protocolVersion)
+    {
+        using TestWorkspace workspace = new();
+        await using HttpServerProcess server = await HttpServerProcess.StartAsync(workspace.Root);
+        using HttpClient http = HttpServerProcess.CreateHttpClient();
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(20));
+        await using McpClient client = await CreateClientAsync(server.Endpoint, http, protocolVersion, timeout.Token);
+
+        Assert.Null(client.ServerCapabilities.Resources);
+        await Task.WhenAll(Probe("resources/list"), Probe("resources/templates/list"));
+        await Probe("prompts/list");
+        Assert.Equal(4, (await client.ListToolsAsync(cancellationToken: timeout.Token)).Count);
+
+        // Wait for the later, unsuppressed exception on the same stderr pipe
+        // so the negative assertions cannot pass on a still-empty buffer.
+        while (!server.Output.Contains("Method 'prompts/list' is not available.", StringComparison.Ordinal))
+        {
+            await Task.Delay(20, timeout.Token);
+        }
+
+        string output = server.Output;
+        Assert.Contains("received request for method 'prompts/list'", output, StringComparison.Ordinal);
+        Assert.Contains("method 'prompts/list' request handler failed", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("resources/list", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("resources/templates/list", output, StringComparison.Ordinal);
+
+        async Task Probe(string method)
+        {
+            Task<JsonRpcResponse> SendAsync() => client.SendRequestAsync(new JsonRpcRequest
+            {
+                Id = new RequestId(method),
+                Method = method,
+                Params = new System.Text.Json.Nodes.JsonObject(),
+            }, timeout.Token);
+
+            if (protocolVersion == "2026-07-28")
+            {
+                // SDK 2.4.0 reports the modern HTTP status before decoding
+                // the JSON-RPC error in the response body.
+                HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(SendAsync);
+                Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+                Assert.Matches("\"code\"\\s*:\\s*-32601\\b", error.Message);
+            }
+            else
+            {
+                McpProtocolException error = await Assert.ThrowsAsync<McpProtocolException>(SendAsync);
+                Assert.Equal(McpErrorCode.MethodNotFound, error.ErrorCode);
+            }
+        }
     }
 
     [Fact]

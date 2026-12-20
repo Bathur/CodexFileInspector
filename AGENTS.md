@@ -7,6 +7,7 @@
 - Keep behavior claims consistent with the [known limitations](DESIGN.md#known-limitations): parent ignore isolation, bare-CR grep line semantics, and long-cwd search support remain incomplete. Recovery guidance does not automatically adapt queries or resolve those limitations.
 - `read_file` returns logical text without injected line-number prefixes. Grep remains location-oriented and numbered.
 - Concrete paths are fully qualified Windows absolute paths. Globs are relative to the explicit search root. Use native ripgrep hidden/ignore precedence, explicit excludes first, no global ripgrep configuration, and no `--follow`.
+- Keep rejection of whitespace-only globs and includes beginning with `#`. Preserve `[#]` for literal includes and the existing literal leading hash in excludes.
 - Do not add a directory allowlist, physical target resolver, network-storage classification, per-call timeout parameter, or runtime downloads. Filesystem access follows OS permissions.
 - Keep C#/.NET 10, the official MCP SDK 2.4.0, the default STDIO and optional loopback Streamable HTTP modes, and the pinned bundled ripgrep unless a change is requested. HTTP is manually started, has no authentication, binds only `127.0.0.1`, and validates Host and supplied Origin. Preserve both protocol eras and cancellation/process cleanup. Do not add remote binding, autostart, access logs, or a successful-call trail. Both transports share the .NET 10 and ASP.NET Core 10 x64 runtime requirements.
 - Preserve standard GPL-3.0-only and all third-party notices. Do not add custom license clauses or an "or later" grant.
@@ -18,8 +19,7 @@
 
 ## Filesystem inspection
 
-Follow the user's selected MCP-first or Autonomous choice policy in [README.md](README.md#install-in-codex). If no policy has been explicitly selected, use MCP-first by default. The rules below apply only to MCP-first; an explicit Autonomous choice selection takes precedence and does not require trying MCP first or explaining the choice of Shell.
+Follow the user's selected policy in [README.md](README.md#install-in-codex). If no policy has been explicitly selected, use MCP-first by default. The rules below apply only to MCP-first. Either Autonomous choice template allows File Inspector and Shell in any order.
 
-- For routine file discovery, directory listing, text search, and bounded text reading, use the `codex_file_inspector` MCP tools by default. This takes precedence over generic Shell or `rg`/`rg --files` preferences.
-- If the MCP tools cannot reasonably meet the task's requirements using their supported options and continuation, use Shell as needed. A failed MCP attempt is not required when the limitation is already clear.
-- When using Shell as a fallback for the inspection operations above, briefly explain the relevant MCP limitation without repeating an already stated reason. This policy does not require explanations for Shell use outside those inspection operations.
+- Prefer `codex_file_inspector` for routine file discovery, directory listing, text search, and bounded text reading. This preference overrides general guidance to use shell commands, `rg`, or `rg --files`.
+- Use shell commands when File Inspector's available options and pagination cannot reasonably meet the task's needs. Skip unnecessary MCP attempts when a limitation is already known.

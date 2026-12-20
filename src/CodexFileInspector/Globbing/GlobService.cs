@@ -18,6 +18,7 @@ internal sealed class GlobService(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
         OutputBudget.EnsurePathFits(request.Path);
         FileAttributes attributes = fileSystem.GetAttributes(request.Path);
         if ((attributes & FileAttributes.Directory) == 0)
@@ -40,6 +41,7 @@ internal sealed class GlobService(
             runRequest,
             record =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 string rawPath;
                 try
                 {
@@ -101,6 +103,7 @@ internal sealed class GlobService(
             },
             cancellationToken).ConfigureAwait(false);
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (run.OversizedRecord)
         {
             incomplete = true;
@@ -141,7 +144,7 @@ internal sealed class GlobService(
         List<string> page = pageAndExtra.Take(request.MaxResults).ToList();
         if (incomplete)
         {
-            return FitPartial(request.Path, page, warnings);
+            return FitPartial(request.Path, page, warnings, cancellationToken);
         }
 
         bool hasMore = pageAndExtra.Count > request.MaxResults;
@@ -157,27 +160,13 @@ internal sealed class GlobService(
                 total: totalResults);
         }
 
-        string? truncatedBy = hasMore ? "result_limit" : null;
-        GlobOutput output = CreateSuccess(
-            request.Path,
-            request.ResultOffset,
+        GlobOutput output = OutputBudget.FitPage(
             page,
-            exactTotal,
-            hasMore,
-            truncatedBy);
-        while (page.Count > 1 && !Fits(output))
-        {
-            page.RemoveAt(page.Count - 1);
-            hasMore = true;
-            truncatedBy = "byte_budget";
-            output = CreateSuccess(
-                request.Path,
-                request.ResultOffset,
-                page,
-                exactTotal,
-                hasMore,
-                truncatedBy);
-        }
+            static path => path,
+            (paths, cut) => CreateSuccess(request.Path, request.ResultOffset, paths, exactTotal,
+                cut || hasMore, cut ? "byte_budget" : hasMore ? "result_limit" : null),
+            ToolJsonContext.Default.GlobOutput,
+            cancellationToken);
 
         if (!Fits(output))
         {
@@ -188,28 +177,30 @@ internal sealed class GlobService(
                 limit: ToolBudgets.CanonicalResultBytes);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return output;
     }
 
     private static GlobOutput FitPartial(
         string path,
-        List<string> paths,
-        WarningCollector warningCollector)
+        List<string> page,
+        WarningCollector warningCollector,
+        CancellationToken cancellationToken)
     {
         List<ToolWarning> warnings = warningCollector.Items.ToList();
         int warningsOmitted = warningCollector.Omitted;
-        string? truncatedBy = null;
-        GlobOutput output = CreatePartial(path, paths, warnings, warningsOmitted, truncatedBy);
-
-        while (paths.Count > 0 && !Fits(output))
-        {
-            paths.RemoveAt(paths.Count - 1);
-            truncatedBy = "byte_budget";
-            output = CreatePartial(path, paths, warnings, warningsOmitted, truncatedBy);
-        }
+        GlobOutput output = OutputBudget.FitPage(
+            page,
+            static item => item,
+            (paths, cut) => CreatePartial(path, paths, warnings, warningsOmitted, cut ? "byte_budget" : null),
+            ToolJsonContext.Default.GlobOutput,
+            cancellationToken);
+        IReadOnlyList<string> paths = output.Paths!;
+        string? truncatedBy = output.TruncatedBy;
 
         while (warnings.Count > 1 && !Fits(output))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             warnings.RemoveAt(warnings.Count - 1);
             warningsOmitted++;
             output = CreatePartial(path, paths, warnings, warningsOmitted, truncatedBy);
@@ -230,6 +221,7 @@ internal sealed class GlobService(
                 limit: ToolBudgets.CanonicalResultBytes);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return output;
     }
 

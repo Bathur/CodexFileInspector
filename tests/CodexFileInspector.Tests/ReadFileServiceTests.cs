@@ -177,6 +177,27 @@ public sealed class ReadFileServiceTests
         Assert.Equal(4, second.TotalLines);
     }
 
+    [Theory]
+    [InlineData("a\nb", 2)]
+    [InlineData("a\nb\r", 2)]
+    [InlineData("a\n\r", 2)]
+    [InlineData("a\nb\nc", null)]
+    [InlineData("a\nb\rc", null)]
+    public async Task Lookahead_reports_an_exact_total_only_when_eof_was_observed(string text, int? total)
+    {
+        using TestWorkspace workspace = new();
+        string path = workspace.PathFor("lookahead.txt");
+        await File.WriteAllTextAsync(path, text);
+
+        ReadFileOutput page = await Read(path, lineCount: 1);
+
+        Assert.Equal("a", page.Content);
+        Assert.True(page.HasMore);
+        Assert.Equal(2, page.NextStartLine);
+        Assert.Equal("line_count", page.StopReason);
+        Assert.Equal((long?)total, page.TotalLines);
+    }
+
     [Fact]
     public async Task CrLf_and_multibyte_text_can_cross_the_internal_buffer_boundary()
     {

@@ -122,8 +122,8 @@ internal sealed class ToolRequestValidator(IFileSystemPlatform fileSystem)
         }
 
         int totalBytes = 0;
-        ValidateGlobArray(includeGlobs, "include_globs", ref totalBytes);
-        ValidateGlobArray(excludeGlobs, "exclude_globs", ref totalBytes);
+        ValidateGlobArray(includeGlobs, include: true, ref totalBytes);
+        ValidateGlobArray(excludeGlobs, include: false, ref totalBytes);
         if (totalBytes > ToolBudgets.GlobTotalBytes)
         {
             throw new ToolValidationException(
@@ -135,14 +135,15 @@ internal sealed class ToolRequestValidator(IFileSystemPlatform fileSystem)
         }
     }
 
-    private static void ValidateGlobArray(IReadOnlyList<string> globs, string field, ref int totalBytes)
+    private static void ValidateGlobArray(IReadOnlyList<string> globs, bool include, ref int totalBytes)
     {
+        string field = include ? "include_globs" : "exclude_globs";
         for (int index = 0; index < globs.Count; index++)
         {
             string glob = globs[index];
-            if (string.IsNullOrEmpty(glob))
+            if (string.IsNullOrWhiteSpace(glob))
             {
-                throw InvalidPattern(field, index, "Glob patterns must be non-empty.");
+                throw InvalidPattern(field, index, "Glob patterns must contain a non-whitespace character.");
             }
 
             int bytes = Encoding.UTF8.GetByteCount(glob);
@@ -158,6 +159,14 @@ internal sealed class ToolRequestValidator(IFileSystemPlatform fileSystem)
             }
 
             totalBytes = checked(totalBytes + bytes);
+            // rg treats leading '#' as a comment. Excludes are passed as
+            // '!<pattern>', so a leading '#' there already matches literally.
+            if (include && glob[0] == '#')
+            {
+                throw InvalidPattern(field, index,
+                    "An include glob starting with '#' is a comment. Use '[#]' to match a literal leading '#'.");
+            }
+
             if (glob[0] is '!' || glob.Contains('\\') || glob.StartsWith('/') ||
                 (glob.Length >= 2 && char.IsAsciiLetter(glob[0]) && glob[1] is ':') ||
                 glob.Contains('\0') ||

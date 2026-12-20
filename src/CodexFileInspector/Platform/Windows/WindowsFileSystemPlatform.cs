@@ -1,5 +1,6 @@
 using CodexFileInspector.Contracts;
 using System.ComponentModel;
+using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -58,14 +59,20 @@ internal sealed class WindowsFileSystemPlatform : IFileSystemPlatform
             ReturnSpecialDirectories = false,
         };
 
-        foreach (string childPath in Directory.EnumerateFileSystemEntries(path, "*", options))
+        // Use the same directory record for name and kind. Reopening a child
+        // for attributes adds one lookup per entry and races with renames.
+        cancellationToken.ThrowIfCancellationRequested();
+        FileSystemEnumerable<FileSystemEntrySnapshot> children = new(
+            path,
+            static (ref FileSystemEntry entry) => new FileSystemEntrySnapshot(
+                entry.FileName.ToString(),
+                entry.ToFullPath(),
+                Classify(entry.Attributes)),
+            options);
+        foreach (FileSystemEntrySnapshot child in children)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            FileAttributes attributes = File.GetAttributes(childPath);
-            yield return new FileSystemEntrySnapshot(
-                Path.GetFileName(childPath),
-                Path.GetFullPath(childPath),
-                Classify(attributes));
+            yield return child;
         }
     }
 
