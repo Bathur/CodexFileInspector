@@ -6,6 +6,7 @@ namespace CodexFileInspector.Platform.Windows;
 internal static partial class NativeMethods
 {
     internal const uint JobObjectLimitKillOnJobClose = 0x00002000;
+    internal const uint Synchronize = 0x00100000;
 
     internal enum JobObjectInformationClass
     {
@@ -90,6 +91,16 @@ internal static partial class NativeMethods
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool TerminateJobObject(SafeJobHandle job, uint exitCode);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial nint GetCurrentProcess();
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool DuplicateHandle(
+        nint sourceProcess, SafeProcessHandle sourceHandle, nint targetProcess,
+        out SafeWaitHandle targetHandle, uint desiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint options);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

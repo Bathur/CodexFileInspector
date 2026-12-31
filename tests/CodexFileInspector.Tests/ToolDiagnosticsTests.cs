@@ -103,7 +103,7 @@ public sealed class ToolDiagnosticsTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("cancel.txt");
-        await File.WriteAllTextAsync(path, "text");
+        await File.WriteAllTextAsync(path, "text", TestContext.Current.CancellationToken);
         RecordingWriter writer = new();
         using ServiceProvider services = new ServiceCollection()
             .AddSingleton<IDiagnosticWriter>(writer)

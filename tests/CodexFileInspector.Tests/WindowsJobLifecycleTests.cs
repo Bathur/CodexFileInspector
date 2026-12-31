@@ -12,6 +12,61 @@ namespace CodexFileInspector.Tests;
 public sealed class WindowsJobLifecycleTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cancelled_wait_does_not_release_or_cancel_the_process_exit_wait(bool disposeJob)
+    {
+        WindowsJobProcessPlatform platform = new();
+        await using IRunningProcess running = platform.Start(BlockedRipgrepRequest());
+        using Process observer = Process.GetProcessById(running.Id);
+        _ = observer.Handle;
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource singleWait = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        Task<int> cancelled = running.WaitForExitAsync(singleWait.Token).AsTask();
+        Task<int> remaining = running.WaitForExitAsync(timeout.Token).AsTask();
+        singleWait.Cancel();
+        OperationCanceledException error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        Assert.Equal(singleWait.Token, error.CancellationToken);
+        Assert.False(observer.WaitForExit(0));
+        Assert.False(remaining.IsCompleted);
+
+        if (disposeJob)
+        {
+            await running.DisposeAsync().AsTask().WaitAsync(timeout.Token);
+        }
+        else
+        {
+            await running.TerminateAsync(timeout.Token);
+        }
+
+        Assert.True(observer.WaitForExit(0));
+        Assert.Equal(observer.ExitCode, await remaining);
+    }
+
+    [Fact]
+    public async Task Natural_exit_signals_before_wait_returns_and_keeps_the_real_exit_code()
+    {
+        Process? child = null;
+        WindowsJobProcessPlatform platform = new((job, process) =>
+        {
+            child = process;
+            return NativeMethods.AssignProcessToJobObject(job, process.SafeHandle)
+                ? 0 : Marshal.GetLastPInvokeError();
+        });
+        await using IRunningProcess running = platform.Start(BlockedRipgrepRequest());
+        Assert.NotNull(child);
+        using Process observer = ObserveProcess(child);
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        Task<int> exit = running.WaitForExitAsync(timeout.Token).AsTask();
+        Assert.False(exit.IsCompleted);
+        child.StandardInput.Close();
+
+        Assert.Equal(1, await exit);
+        Assert.True(observer.WaitForExit(0));
+        Assert.Equal(1, await running.WaitForExitAsync(timeout.Token));
+    }
+
+    [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 0)]
     public async Task An_already_exited_process_skips_assignment_and_preserves_its_result(
@@ -105,7 +160,7 @@ public sealed class WindowsJobLifecycleTests
 
             Assert.Equal(5, failure.NativeErrorCode);
             Process observed = observer ?? throw new InvalidOperationException("The live process was not observed.");
-            Assert.True(observed.WaitForExit(5_000));
+            Assert.True(observed.WaitForExit(0));
             Assert.True(ownedProcessHandle?.IsClosed);
             Assert.True(ownedJob?.IsClosed);
         }
@@ -216,7 +271,14 @@ public sealed class WindowsJobLifecycleTests
     }
 
     [Fact]
-    public void Start_preserves_the_original_assignment_exception_after_cleanup()
+    public void Start_preserves_the_original_assignment_exception_after_cleanup() =>
+        CheckAssignmentFailure(exiting: false);
+
+    [Fact]
+    public void Start_waits_for_a_child_already_terminating_during_assignment_failure() =>
+        CheckAssignmentFailure(exiting: true);
+
+    private static void CheckAssignmentFailure(bool exiting)
     {
         InvalidOperationException original = new("Injected assignment failure.");
         Process? observer = null;
@@ -227,6 +289,10 @@ public sealed class WindowsJobLifecycleTests
             ownedProcessHandle = process.SafeHandle;
             ownedJob = job;
             observer = ObserveProcess(process);
+            if (exiting)
+            {
+                process.Kill();
+            }
             throw original;
         });
 
@@ -237,7 +303,7 @@ public sealed class WindowsJobLifecycleTests
 
             Assert.Same(original, actual);
             Process observed = observer ?? throw new InvalidOperationException("The process was not observed.");
-            Assert.True(observed.WaitForExit(5_000));
+            Assert.True(observed.WaitForExit(0));
             Assert.True(ownedProcessHandle?.IsClosed);
             Assert.True(ownedJob?.IsClosed);
         }

@@ -4,9 +4,9 @@
 
 The full license texts are retained from those upstream commits:
 
-- `MIT-dotnet.txt`: [dotnet/dotnet](https://github.com/dotnet/dotnet/blob/f7d90799ce4ef09a0bb257852a57248d2a8fb8dd/LICENSE.TXT)
-- `MIT-extensions.txt`: [dotnet/extensions](https://github.com/dotnet/extensions/blob/25f07afa51034e37b334210642d7dc5f191c142d/LICENSE)
-- `MCP-SDK-LICENSE.txt`: [Model Context Protocol C# SDK](https://github.com/modelcontextprotocol/csharp-sdk/blob/4cbf42ef107763f0bc75c358af8cb2dfe47a769a/LICENSE), including the upstream Apache-2.0/MIT transition notice and documentation-license statement
+- `MIT-dotnet.txt` — [dotnet/dotnet](https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/LICENSE.TXT)
+- `MIT-extensions.txt` — [dotnet/extensions](https://github.com/dotnet/extensions/blob/ec513f282588f3913b27da41b51bca01c333b3a7/LICENSE)
+- `MCP-SDK-LICENSE.txt` — [Model Context Protocol C# SDK](https://github.com/modelcontextprotocol/csharp-sdk/blob/4e4544d127659e0966aeaa404c12932cc0e1572f/LICENSE), including the upstream Apache-2.0/MIT transition notice and documentation-license statement
 
 The inventory's `license` field records each NuGet package's declared expression. In particular, the MCP packages declare Apache-2.0, while their source repository retains the additional transition terms above. The complete upstream text is preserved; it is not reduced to a single metadata label.
 

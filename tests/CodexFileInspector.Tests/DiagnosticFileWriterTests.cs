@@ -16,7 +16,7 @@ public sealed class DiagnosticFileWriterTests
         RecordingStore store = new();
         using DiagnosticFileWriter writer = new("unused", store);
         writer.Dispose();
-        await writer.Completion.WaitAsync(Timeout);
+        await writer.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, store.DirectoryCalls);
         Assert.Empty(store.Streams);
@@ -29,22 +29,29 @@ public sealed class DiagnosticFileWriterTests
     [Fact]
     public async Task A_full_queue_discards_new_records_without_waiting_for_the_writer()
     {
+        CancellationToken token = TestContext.Current.CancellationToken;
         RecordingStore store = new(blockWrites: true);
         using DiagnosticFileWriter writer = new("unused", store, capacity: 2);
         writer.TryWrite(Record(0));
-        await store.WriteStarted.Task.WaitAsync(Timeout);
-
-        await Task.Run(() =>
+        try
         {
-            writer.TryWrite(Record(1));
-            writer.TryWrite(Record(2));
-            writer.TryWrite(Record(3));
-            writer.TryWrite(Record(4));
-        }).WaitAsync(Timeout);
-        store.ReleaseWrites();
-        await store.WaitForFlushes(3).WaitAsync(Timeout);
+            await store.WriteStarted.Task.WaitAsync(Timeout, token);
+            await Task.Run(() =>
+            {
+                writer.TryWrite(Record(1));
+                writer.TryWrite(Record(2));
+                writer.TryWrite(Record(3));
+                writer.TryWrite(Record(4));
+            }, token).WaitAsync(Timeout, token);
+        }
+        finally
+        {
+            store.ReleaseWrites();
+        }
+
+        await store.WaitForFlushes(3).WaitAsync(Timeout, token);
         writer.Dispose();
-        await writer.Completion.WaitAsync(Timeout);
+        await writer.Completion.WaitAsync(Timeout, token);
 
         Assert.Equal([0, 1, 2], ReadIds(Assert.Single(store.Streams).ToArray()));
     }
@@ -52,18 +59,26 @@ public sealed class DiagnosticFileWriterTests
     [Fact]
     public async Task Dispose_does_not_wait_for_a_blocked_write_or_drain_the_queue()
     {
+        CancellationToken token = TestContext.Current.CancellationToken;
         RecordingStore store = new(blockWrites: true);
-        DiagnosticFileWriter writer = new("unused", store);
+        using DiagnosticFileWriter writer = new("unused", store);
         writer.TryWrite(Record(0));
-        await store.WriteStarted.Task.WaitAsync(Timeout);
-        writer.TryWrite(Record(1));
+        try
+        {
+            await store.WriteStarted.Task.WaitAsync(Timeout, token);
+            writer.TryWrite(Record(1));
 
-        await Task.Run(writer.Dispose).WaitAsync(Timeout);
-        Assert.False(writer.IsEnabled);
-        Assert.False(writer.Completion.IsCompleted);
-        writer.TryWrite(Record(2));
-        store.ReleaseWrites();
-        await writer.Completion.WaitAsync(Timeout);
+            await Task.Run(writer.Dispose, CancellationToken.None).WaitAsync(Timeout, token);
+            Assert.False(writer.IsEnabled);
+            Assert.False(writer.Completion.IsCompleted);
+            writer.TryWrite(Record(2));
+        }
+        finally
+        {
+            store.ReleaseWrites();
+        }
+
+        await writer.Completion.WaitAsync(Timeout, token);
 
         RecordingStream stream = Assert.Single(store.Streams);
         Assert.True(stream.WasDisposed);
@@ -73,13 +88,15 @@ public sealed class DiagnosticFileWriterTests
     [Fact]
     public async Task Concurrent_submissions_produce_one_complete_JSON_line_per_record()
     {
+        CancellationToken token = TestContext.Current.CancellationToken;
         RecordingStore store = new();
         using DiagnosticFileWriter writer = new("unused", store, capacity: 128);
 
-        await Task.WhenAll(Enumerable.Range(0, 100).Select(index => Task.Run(() => writer.TryWrite(Record(index)))));
-        await store.WaitForFlushes(100).WaitAsync(Timeout);
+        await Task.WhenAll(Enumerable.Range(0, 100)
+            .Select(index => Task.Run(() => writer.TryWrite(Record(index)), token)));
+        await store.WaitForFlushes(100).WaitAsync(Timeout, token);
         writer.Dispose();
-        await writer.Completion.WaitAsync(Timeout);
+        await writer.Completion.WaitAsync(Timeout, token);
 
         Assert.Equal(Enumerable.Range(0, 100), ReadIds(Assert.Single(store.Streams).ToArray()).Order());
     }
@@ -94,9 +111,9 @@ public sealed class DiagnosticFileWriterTests
             writer.TryWrite(Record(index));
         }
 
-        await store.WaitForFlushes(5).WaitAsync(Timeout);
+        await store.WaitForFlushes(5).WaitAsync(Timeout, TestContext.Current.CancellationToken);
         writer.Dispose();
-        await writer.Completion.WaitAsync(Timeout);
+        await writer.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
         Assert.Equal([16, 16, 8], store.Streams.Select(stream => stream.ToArray().Length));
         Assert.Equal([0, 1, 2, 3, 4], store.Streams.SelectMany(stream => ReadIds(stream.ToArray())));
@@ -111,9 +128,9 @@ public sealed class DiagnosticFileWriterTests
         using DiagnosticFileWriter writer = new("unused", store);
         writer.TryWrite(new byte[DiagnosticFileWriter.MaximumRecordBytes + 1]);
         writer.TryWrite(Record(1));
-        await store.WaitForFlushes(1).WaitAsync(Timeout);
+        await store.WaitForFlushes(1).WaitAsync(Timeout, TestContext.Current.CancellationToken);
         writer.Dispose();
-        await writer.Completion.WaitAsync(Timeout);
+        await writer.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
         Assert.Equal([1], ReadIds(Assert.Single(store.Streams).ToArray()));
     }
@@ -130,7 +147,7 @@ public sealed class DiagnosticFileWriterTests
         using DiagnosticFileWriter writer = new("unused", store);
         writer.TryWrite(Record(0));
         writer.TryWrite(Record(1));
-        await writer.Completion.WaitAsync(Timeout);
+        await writer.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
         Assert.False(writer.IsEnabled);
         int directoryCalls = store.DirectoryCalls;
@@ -149,10 +166,17 @@ public sealed class DiagnosticFileWriterTests
         using DiagnosticFileWriter second = new(workspace.Root, store);
         first.TryWrite(Record(1));
         second.TryWrite(Record(2));
-        await store.WaitForFlushes(2).WaitAsync(Timeout);
-        first.Dispose();
-        second.Dispose();
-        await Task.WhenAll(first.Completion, second.Completion).WaitAsync(Timeout);
+        try
+        {
+            await store.WaitForFlushes(2).WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            first.Dispose();
+            second.Dispose();
+            // Finish closing real log files before the workspace can be deleted.
+            await Task.WhenAll(first.Completion, second.Completion).WaitAsync(Timeout, CancellationToken.None);
+        }
 
         string[] files = Directory.GetFiles(workspace.Root);
         Assert.Equal(2, files.Length);

@@ -15,7 +15,7 @@ public sealed class RecoveryGuidanceStdioServerTests
         using TestWorkspace workspace = new();
         string longRoot = ProcessStartGuidanceTests.CreateDirectoryOfLength(workspace.Root, 317);
         string file = Path.Combine(longRoot, "sample.txt");
-        await File.WriteAllTextAsync(file, "MATCH");
+        await File.WriteAllTextAsync(file, "MATCH", TestContext.Current.CancellationToken);
         string executable = Environment.GetEnvironmentVariable("CODEX_FILE_INSPECTOR_SERVER_PATH") is { Length: > 0 } configured
             ? Path.GetFullPath(configured)
             : Path.Combine(AppContext.BaseDirectory, "CodexFileInspector.exe");
@@ -53,7 +53,7 @@ public sealed class RecoveryGuidanceStdioServerTests
         }
 
         string shortFile = workspace.PathFor("short.txt");
-        await File.WriteAllTextAsync(shortFile, "MATCH");
+        await File.WriteAllTextAsync(shortFile, "MATCH", TestContext.Current.CancellationToken);
         foreach ((string pattern, string expectedReason) in new[]
         {
             ("MATCH(?=$)", "lookaround"),

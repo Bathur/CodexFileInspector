@@ -65,11 +65,28 @@ internal sealed class WindowsJobProcessPlatform : IProcessPlatform
         catch
         {
             CleanupFailedStart(
-                () => process?.Kill(entireProcessTree: true),
+                () => TerminateFailedStart(process),
                 () => process?.Dispose(),
                 job.Dispose);
             throw;
         }
+    }
+
+    private static void TerminateFailedStart(Process? process)
+    {
+        if (process is null)
+        {
+            return;
+        }
+
+        // Start is synchronous. Only wait after a successful kill or a
+        // confirmed exit. A failed kill of a live child must not block cleanup.
+        if (TryGetCompletedExitCode(process) is null)
+        {
+            process.Kill(entireProcessTree: true);
+        }
+
+        process.WaitForExit();
     }
 
     internal static int? AssignOrObserveExit(
@@ -183,6 +200,9 @@ internal sealed class WindowsJobProcessPlatform : IProcessPlatform
 
     private sealed class WindowsRunningProcess(Process process, SafeJobHandle job, int? completedExitCode) : IRunningProcess
     {
+        // A caller can cancel its wait without cancelling the shared signal.
+        // Disposal always joins it before releasing the original process handle.
+        private readonly Lazy<Task<int>> _exit = new(() => ProcessExitSignal.WaitAsync(process));
         private bool _disposed;
 
         public int Id => process.Id;
@@ -196,8 +216,7 @@ internal sealed class WindowsJobProcessPlatform : IProcessPlatform
         public async ValueTask<int> WaitForExitAsync(CancellationToken cancellationToken)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            return process.ExitCode;
+            return await _exit.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         public async ValueTask TerminateAsync(CancellationToken cancellationToken)
@@ -212,7 +231,7 @@ internal sealed class WindowsJobProcessPlatform : IProcessPlatform
                 }
             }
 
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            await _exit.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         public async ValueTask DisposeAsync()
@@ -223,17 +242,14 @@ internal sealed class WindowsJobProcessPlatform : IProcessPlatform
             }
 
             _disposed = true;
-            // Process leaves accessed redirect readers to the caller. Release
-            // both even when querying the process or waiting for exit fails.
+            // Close the kill-on-close Job before waiting, even if termination
+            // failed. Process leaves both accessed readers for us to release.
             using (process)
             using (StandardOutput)
             using (StandardError)
             {
                 job.Dispose();
-                if (!process.HasExited)
-                {
-                    await process.WaitForExitAsync().ConfigureAwait(false);
-                }
+                await _exit.Value.ConfigureAwait(false);
             }
         }
     }

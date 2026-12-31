@@ -115,7 +115,7 @@ public sealed class ProcessStartGuidanceTests
     {
         using TestWorkspace workspace = new();
         string cwd = CreateDirectoryOfLength(workspace.Root, 250);
-        await File.WriteAllTextAsync(Path.Combine(cwd, "in.txt"), "needle");
+        await File.WriteAllTextAsync(Path.Combine(cwd, "in.txt"), "needle", TestContext.Current.CancellationToken);
         WindowsJobProcessPlatform platform = new();
         await using IRunningProcess process = platform.Start(new ProcessStartRequest(
             BundledRipgrep.RequireExecutable(), ["--no-config", "needle", "in.txt"], cwd));

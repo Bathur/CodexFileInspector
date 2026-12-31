@@ -1,7 +1,11 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using CodexFileInspector.Contracts;
+using CodexFileInspector.Globbing;
 using CodexFileInspector.Platform;
 using CodexFileInspector.Platform.Windows;
 using CodexFileInspector.Ripgrep;
+using CodexFileInspector.Searching;
 using Xunit;
 
 namespace CodexFileInspector.Tests;
@@ -100,7 +104,8 @@ public sealed class RipgrepRunnerTests
     {
         using TestWorkspace workspace = new();
         File.WriteAllText(workspace.PathFor("value.txt"), string.Concat(Enumerable.Repeat("MATCH\n", 100_000)));
-        RipgrepRunner runner = new(new WindowsJobProcessPlatform());
+        using ObservedPlatform platform = new();
+        RipgrepRunner runner = new(platform);
         RipgrepRunRequest request = new(
             ["--no-config", "--json", "--fixed-strings", "--regexp", "MATCH", "--", workspace.Root],
             workspace.Root,
@@ -117,6 +122,61 @@ public sealed class RipgrepRunnerTests
                 return true;
             }, cancellation.Token));
         Assert.True(receivedRecords > 0);
+        Assert.True(platform.Observer.WaitForExit(0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Returning_the_first_page_already_releases_the_search_process(bool glob)
+    {
+        using TestWorkspace workspace = new();
+        using ObservedPlatform platform = new();
+        WindowsFileSystemPlatform files = new();
+        RipgrepRunner runner = new(platform);
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        // Supply more records than the stdout pipe can buffer before the first read.
+        if (glob)
+        {
+            for (int i = 0; i < 200; i++)
+            {
+                File.WriteAllText(workspace.PathFor($"item{i}.txt"), "x");
+            }
+            GlobService service = new(files, new(files), runner);
+            GlobOutput result = await service.FindAsync(new(workspace.Root, ["*.txt"], MaxResults: 1), timeout.Token);
+            Assert.True(result.HasMore);
+            Assert.Equal(1, result.ReturnedResults);
+        }
+        else
+        {
+            File.WriteAllText(workspace.PathFor("value.txt"), string.Concat(Enumerable.Repeat("MATCH\n", 100_000)));
+            GrepService service = new(files, new(files), runner);
+            GrepOutput result = await service.SearchAsync(
+                new(workspace.Root, "MATCH", PatternKind.Literal, MaxResults: 1), timeout.Token);
+            Assert.True(result.HasMore);
+            Assert.Equal(1, result.ReturnedResults);
+        }
+
+        Assert.True(platform.Observer.WaitForExit(0));
+    }
+
+    private sealed class ObservedPlatform : IProcessPlatform, IDisposable
+    {
+        private Process? _observer;
+
+        public Process Observer => _observer ?? throw new InvalidOperationException("No ripgrep process observed.");
+
+        public IRunningProcess Start(ProcessStartRequest request) =>
+            new WindowsJobProcessPlatform((job, process) =>
+            {
+                // Capture an independent handle before the runner can cancel rg.
+                _observer = Process.GetProcessById(process.Id);
+                _ = _observer.Handle;
+                return NativeMethods.AssignProcessToJobObject(job, process.SafeHandle)
+                    ? 0 : Marshal.GetLastPInvokeError();
+            }).Start(request);
+
+        public void Dispose() => _observer?.Dispose();
     }
 
     private sealed class NeverStartProcessPlatform : IProcessPlatform

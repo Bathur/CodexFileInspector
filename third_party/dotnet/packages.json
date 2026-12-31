@@ -4,51 +4,231 @@
   "packages": [
     {
       "id": "Microsoft.Extensions.AI.Abstractions",
-      "version": "10.11.0",
+      "version": "11.1.0",
       "license": "MIT",
       "license_file": "MIT-extensions.txt",
       "copyright": "© Microsoft Corporation. All rights reserved.",
       "source_repository": "https://github.com/dotnet/extensions",
-      "source_commit": "25f07afa51034e37b334210642d7dc5f191c142d",
-      "source_archive": "https://github.com/dotnet/extensions/archive/25f07afa51034e37b334210642d7dc5f191c142d.tar.gz",
-      "nuget_content_hash": "h4DX/TdJU4fk1GGaf19n6Kujkj6VXbGeL4UEOsQ8+ZJC5fVApPauokCtvBP684BYbczUYZQNfo1mbmyHG4WVSg==",
+      "source_commit": "ec513f282588f3913b27da41b51bca01c333b3a7",
+      "source_archive": "https://github.com/dotnet/extensions/archive/ec513f282588f3913b27da41b51bca01c333b3a7.tar.gz",
+      "nuget_content_hash": "LM+MEQoOk7r+QPXSWPePg6WY9qYKLa2kDyzsV6lkpoMCSifrrO5+XlqFmOPKRnqRQKjssVznBtRc2KkAC9U23A==",
       "notices": []
     },
     {
+      "id": "Microsoft.Extensions.Caching.Abstractions",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "irqICUrhTeHEyP6X9+TkNUO5ycKbgOIkZRRSAHdQzmSMVkfCRLCW1d1eGH1Vqc884xBFqjZRtazu6q+mW8K+kw==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
+    },
+    {
+      "id": "Microsoft.Extensions.Configuration.Abstractions",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "CI0iTr43i1xSmieuS8CqlQ/8zDM8vqMaa2j7kIM7yAodxqVuC+t8J1B9WCqbJ7EGOMwSWg0lQVAP6xAANuVuVg==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
+    },
+    {
+      "id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "mvuQFlzKlwR+g6igrL1So6G1IpOCDwbAHe46fMoynN1nE9G9QS8v6AZYiefkUYS0wq91kr69AgMufn0MuvvDig==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
+    },
+    {
+      "id": "Microsoft.Extensions.Diagnostics.Abstractions",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "H3uU/Gro38Mipeq9/fXmOdaN9dECn36OM+KI1EbGspdAGsA532yXmjbJjbi15SMBxQKWUsFT8lfVbZq8UArJGg==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
+    },
+    {
+      "id": "Microsoft.Extensions.FileProviders.Abstractions",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "VDaQcup3yB36H7Yn9hfc6zwY1fWNNk/3rwNUpe/AzrvBUDTlIGVhsepzJkQe9iuHMwAZKjMkLrE3T+H34qr6eQ==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
+    },
+    {
+      "id": "Microsoft.Extensions.Hosting.Abstractions",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "VTtIzYt2ktNtdznfFQdEMMzGYZ9F0h+MPy5scfTjWKj3dIYb6EX5GNcbpK7XHoFl/SxQ+0RpLHo8T4h9Ar5org==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
+    },
+    {
+      "id": "Microsoft.Extensions.Logging.Abstractions",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "j+PCC0f+zoadnp5WKUi3nEXgKRzT9YngpHyxxcYeWyf9HnJIbnOYRKXfLnrUwtDhwuBvIiBcNMTNxs7tdeWo/A==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
+    },
+    {
+      "id": "Microsoft.Extensions.Options",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "MQAQINdGDKuq+vblUVlk+og3IvZJcrMW7ZsFwEIJpjH3sDnexYcDSN5Uwan1buKbqe/YENtZOqqVQDZhrNk+4Q==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
+    },
+    {
+      "id": "Microsoft.Extensions.Primitives",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "zaBYNedf9nbR/cezCxCbkvAanHcvonSnqZLnp0NbcxrRF4QrweXNVcJdzYgDdy17GjB8hu3D4sMWb0IOw+lh4Q==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
+    },
+    {
       "id": "ModelContextProtocol",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "license": "Apache-2.0",
       "license_file": "MCP-SDK-LICENSE.txt",
       "copyright": "© Model Context Protocol a Series of LF Projects, LLC.",
       "source_repository": "https://github.com/modelcontextprotocol/csharp-sdk",
-      "source_commit": "4cbf42ef107763f0bc75c358af8cb2dfe47a769a",
-      "source_archive": "https://github.com/modelcontextprotocol/csharp-sdk/archive/4cbf42ef107763f0bc75c358af8cb2dfe47a769a.tar.gz",
-      "nuget_content_hash": "3oMhK5W0G3H8+1SbMosV7meE6sKQfmzLKSNtjQ3dGZ+IJU5RomKTs/bKWHFyOJQNMWk//+iClQJfcMpHnwCFsg==",
+      "source_commit": "4e4544d127659e0966aeaa404c12932cc0e1572f",
+      "source_archive": "https://github.com/modelcontextprotocol/csharp-sdk/archive/4e4544d127659e0966aeaa404c12932cc0e1572f.tar.gz",
+      "nuget_content_hash": "hydlspxh+1M1DcSS0Ayag6XP2/91zi9dHvhlahilul0U1tRIsDGVHQeTappiY8+c+ICPBWha8k85nwCbKwGH7Q==",
       "notices": []
     },
     {
       "id": "ModelContextProtocol.AspNetCore",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "license": "Apache-2.0",
       "license_file": "MCP-SDK-LICENSE.txt",
       "copyright": "© Model Context Protocol a Series of LF Projects, LLC.",
       "source_repository": "https://github.com/modelcontextprotocol/csharp-sdk",
-      "source_commit": "4cbf42ef107763f0bc75c358af8cb2dfe47a769a",
-      "source_archive": "https://github.com/modelcontextprotocol/csharp-sdk/archive/4cbf42ef107763f0bc75c358af8cb2dfe47a769a.tar.gz",
-      "nuget_content_hash": "qo04FrgNKc5obyjzqd8CTu1vofrxcbKnOFVzxQ1+b3G9SBluwRMT31NZTztegJ1QDri4Z/3jUe8UqaIc+2xmCw==",
+      "source_commit": "4e4544d127659e0966aeaa404c12932cc0e1572f",
+      "source_archive": "https://github.com/modelcontextprotocol/csharp-sdk/archive/4e4544d127659e0966aeaa404c12932cc0e1572f.tar.gz",
+      "nuget_content_hash": "lRyNbh5CJ4Emyr8ddaAQQKIxnclpg+troV4+HRfwTpxhbBPwKJl8jLgT3RYX4tbFkJayQyz8+Pn/ComoBwtKuA==",
       "notices": []
     },
     {
       "id": "ModelContextProtocol.Core",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "license": "Apache-2.0",
       "license_file": "MCP-SDK-LICENSE.txt",
       "copyright": "© Model Context Protocol a Series of LF Projects, LLC.",
       "source_repository": "https://github.com/modelcontextprotocol/csharp-sdk",
-      "source_commit": "4cbf42ef107763f0bc75c358af8cb2dfe47a769a",
-      "source_archive": "https://github.com/modelcontextprotocol/csharp-sdk/archive/4cbf42ef107763f0bc75c358af8cb2dfe47a769a.tar.gz",
-      "nuget_content_hash": "q98pZMlcxhsh0LpGXcT2ow7sGNveCPhDlJT3zJ7Cz5nNyPmPkm8P57dUIUpzv1w6qWbdSZcR/Z+RbZtNYjEmXQ==",
+      "source_commit": "4e4544d127659e0966aeaa404c12932cc0e1572f",
+      "source_archive": "https://github.com/modelcontextprotocol/csharp-sdk/archive/4e4544d127659e0966aeaa404c12932cc0e1572f.tar.gz",
+      "nuget_content_hash": "GoiMvkmhSmjaE8ZpxbVjCXvtbPV7iR8bqmNZ+GwtGA9t17MXzXv2lEsy6BW1JhivkXFAJYhJ5Ph8cd+rc11FTw==",
       "notices": []
+    },
+    {
+      "id": "System.Diagnostics.DiagnosticSource",
+      "version": "11.0.1",
+      "license": "MIT",
+      "license_file": "MIT-dotnet.txt",
+      "copyright": "© Microsoft Corporation. All rights reserved.",
+      "source_repository": "https://github.com/dotnet/dotnet",
+      "source_commit": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+      "source_archive": "https://github.com/dotnet/dotnet/archive/d203efbcc95e6e682202de9bfe890a1bfd20a3f9.tar.gz",
+      "nuget_content_hash": "ZoXxzRlqESIeIQTa849ROokip2026g20rvyfA5ogrOmhrxXqn7Sqs8Y2iI2vlVVBxACbKlGmIdxGGeRYlauikA==",
+      "notices": [
+        {
+          "original_name": "THIRD-PARTY-NOTICES.TXT",
+          "file": "notices/51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d.txt",
+          "sha256": "51fe2cc0347f36b3a22952fc7490e7ced90a557d5ce71344c1692f027285e66d"
+        }
+      ]
     }
   ]
 }

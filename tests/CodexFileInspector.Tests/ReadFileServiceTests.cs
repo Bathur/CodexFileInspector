@@ -15,7 +15,8 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("mixed.txt");
-        await File.WriteAllTextAsync(path, "one\r\ntwo\nthree\rfour\r\n", new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, "one\r\ntwo\nthree\rfour\r\n", new UTF8Encoding(false),
+            TestContext.Current.CancellationToken);
 
         ReadFileOutput output = await Read(path);
 
@@ -33,7 +34,7 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("empty.txt");
-        await File.WriteAllBytesAsync(path, []);
+        await File.WriteAllBytesAsync(path, [], TestContext.Current.CancellationToken);
 
         ReadFileOutput output = await Read(path);
 
@@ -57,7 +58,7 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("empty-lines.txt");
-        await File.WriteAllTextAsync(path, text, new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, text, new UTF8Encoding(false), TestContext.Current.CancellationToken);
 
         ReadFileOutput output = await Read(path);
 
@@ -70,7 +71,7 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("short.txt");
-        await File.WriteAllTextAsync(path, "one\ntwo", new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, "one\ntwo", new UTF8Encoding(false), TestContext.Current.CancellationToken);
 
         ToolExecutionException exception = await Assert.ThrowsAsync<ToolExecutionException>(
             async () => await Read(path, startLine: 3));
@@ -94,7 +95,7 @@ public sealed class ReadFileServiceTests
             "utf16-be" => new UnicodeEncoding(true, true),
             _ => throw new InvalidOperationException(),
         };
-        await File.WriteAllTextAsync(path, "α\nβ", encoding);
+        await File.WriteAllTextAsync(path, "α\nβ", encoding, TestContext.Current.CancellationToken);
 
         ReadFileOutput output = await Read(path);
 
@@ -107,7 +108,7 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("invalid.txt");
-        await File.WriteAllBytesAsync(path, [0xC3, 0x28]);
+        await File.WriteAllBytesAsync(path, [0xC3, 0x28], TestContext.Current.CancellationToken);
 
         ToolExecutionException exception = await Assert.ThrowsAsync<ToolExecutionException>(
             async () => await Read(path));
@@ -120,7 +121,7 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("bomless-utf16.txt");
-        await File.WriteAllBytesAsync(path, Encoding.Unicode.GetBytes("ab"));
+        await File.WriteAllBytesAsync(path, Encoding.Unicode.GetBytes("ab"), TestContext.Current.CancellationToken);
 
         ToolExecutionException exception = await Assert.ThrowsAsync<ToolExecutionException>(
             async () => await Read(path));
@@ -133,7 +134,7 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("binary.dat");
-        await File.WriteAllBytesAsync(path, [0x61, 0x00, 0x62]);
+        await File.WriteAllBytesAsync(path, [0x61, 0x00, 0x62], TestContext.Current.CancellationToken);
 
         ToolExecutionException exception = await Assert.ThrowsAsync<ToolExecutionException>(
             async () => await Read(path));
@@ -146,7 +147,8 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("long-line.txt");
-        await File.WriteAllTextAsync(path, new string('x', 1024 * 1024), new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, new string('x', 1024 * 1024), new UTF8Encoding(false),
+            TestContext.Current.CancellationToken);
 
         ReadFileOutput output = await Read(path);
 
@@ -164,7 +166,8 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("page.txt");
-        await File.WriteAllTextAsync(path, "one\ntwo\nthree\nfour", new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, "one\ntwo\nthree\nfour", new UTF8Encoding(false),
+            TestContext.Current.CancellationToken);
 
         ReadFileOutput first = await Read(path, lineCount: 2);
         ReadFileOutput second = await Read(path, startLine: checked((int)first.NextStartLine!), lineCount: 2);
@@ -187,7 +190,7 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("lookahead.txt");
-        await File.WriteAllTextAsync(path, text);
+        await File.WriteAllTextAsync(path, text, TestContext.Current.CancellationToken);
 
         ReadFileOutput page = await Read(path, lineCount: 1);
 
@@ -204,7 +207,8 @@ public sealed class ReadFileServiceTests
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("boundary.txt");
         string first = new('x', (64 * 1024) - 1);
-        await File.WriteAllTextAsync(path, first + "\r\n😀", new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, first + "\r\n😀", new UTF8Encoding(false),
+            TestContext.Current.CancellationToken);
 
         ReadFileOutput output = await Read(path, lineCount: 2);
 
@@ -219,7 +223,7 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("cr-surrogate.txt");
-        await File.WriteAllTextAsync(path, "first\r😀", new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, "first\r😀", new UTF8Encoding(false), TestContext.Current.CancellationToken);
 
         ReadFileOutput output = await Read(path);
 
@@ -232,7 +236,8 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("prefix-like-source.txt");
-        await File.WriteAllTextAsync(path, "L123: real source\nnext", new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, "L123: real source\nnext", new UTF8Encoding(false),
+            TestContext.Current.CancellationToken);
 
         ReadFileOutput output = await Read(path);
 
@@ -247,7 +252,8 @@ public sealed class ReadFileServiceTests
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("escaped.txt");
         string line = new('\u0001', 4000);
-        await File.WriteAllTextAsync(path, string.Join('\n', Enumerable.Repeat(line, 5)), new UTF8Encoding(false));
+        await File.WriteAllTextAsync(path, string.Join('\n', Enumerable.Repeat(line, 5)), new UTF8Encoding(false),
+            TestContext.Current.CancellationToken);
 
         ReadFileOutput output = await Read(path, lineCount: 5);
 
@@ -442,7 +448,7 @@ public sealed class ReadFileServiceTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("cancel.txt");
-        await File.WriteAllTextAsync(path, "value");
+        await File.WriteAllTextAsync(path, "value", TestContext.Current.CancellationToken);
         using CancellationTokenSource cancellation = new();
         await cancellation.CancelAsync();
         WindowsFileSystemPlatform platform = new();

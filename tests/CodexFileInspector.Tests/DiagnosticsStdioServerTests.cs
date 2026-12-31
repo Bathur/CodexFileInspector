@@ -21,10 +21,10 @@ public sealed class DiagnosticsStdioServerTests
         string inputDirectory = disabled.Workspace.PathFor("input");
         Directory.CreateDirectory(inputDirectory);
         string textPath = Path.Combine(inputDirectory, "sample.txt");
-        await File.WriteAllTextAsync(textPath, "one\ntwo\n");
+        await File.WriteAllTextAsync(textPath, "one\ntwo\n", TestContext.Current.CancellationToken);
         string binaryPath = Path.Combine(inputDirectory, "binary.dat");
         await File.WriteAllBytesAsync(binaryPath, Encoding.UTF8.GetBytes(
-            "MATCH\n" + new string('x', 128 * 1024) + "\n\0tail\n"));
+            "MATCH\n" + new string('x', 128 * 1024) + "\n\0tail\n"), TestContext.Current.CancellationToken);
 
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(45));
         await using McpClient baseline = await disabled.StartAsync(diagnostics: false, timeout.Token, protocolVersion);
@@ -117,9 +117,10 @@ public sealed class DiagnosticsStdioServerTests
     public async Task Unusable_log_directory_does_not_break_non_success_or_later_successful_calls()
     {
         using IsolatedServer server = new();
-        await File.WriteAllTextAsync(server.LogDirectory, "This file deliberately prevents creating the logs directory.");
+        await File.WriteAllTextAsync(server.LogDirectory, "This file deliberately prevents creating the logs directory.",
+            TestContext.Current.CancellationToken);
         string textPath = server.Workspace.PathFor("sample.txt");
-        await File.WriteAllTextAsync(textPath, "still readable");
+        await File.WriteAllTextAsync(textPath, "still readable", TestContext.Current.CancellationToken);
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(20));
         await using McpClient client = await server.StartAsync(diagnostics: true, timeout.Token);
 
@@ -177,7 +178,7 @@ public sealed class DiagnosticsStdioServerTests
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
+                await process.WaitForExitAsync(CancellationToken.None);
             }
         }
     }

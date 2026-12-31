@@ -24,7 +24,7 @@ internal sealed class HttpConsoleFormatter(IServiceProvider services) : ConsoleF
         }
     }
 
-    // SDK 2.4.0 logs both dispatch and exception events on a missing method.
+    // The MCP SDK logs both dispatch and exception events on a missing method.
     // Keep the protocol response and fail open on unfamiliar logging shapes.
     internal static bool IsResourceProbe<TState>(in LogEntry<TState> entry)
     {

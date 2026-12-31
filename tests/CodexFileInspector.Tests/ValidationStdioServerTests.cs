@@ -19,7 +19,7 @@ public sealed class ValidationStdioServerTests
     {
         using TestWorkspace workspace = new();
         string filePath = workspace.PathFor("sample.txt");
-        await File.WriteAllTextAsync(filePath, "MATCH\n");
+        await File.WriteAllTextAsync(filePath, "MATCH\n", TestContext.Current.CancellationToken);
         StdioClientTransportOptions transportOptions = new()
         {
             Name = "Codex File Inspector input validation regression",
@@ -126,7 +126,7 @@ public sealed class ValidationStdioServerTests
     public async Task Inert_globs_fail_explicitly_while_literal_hash_patterns_work(string protocolVersion)
     {
         using TestWorkspace workspace = new();
-        await File.WriteAllTextAsync(workspace.PathFor("normal.txt"), "match");
+        await File.WriteAllTextAsync(workspace.PathFor("normal.txt"), "match", TestContext.Current.CancellationToken);
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
         await using McpClient client = await CreateClientAsync(workspace, protocolVersion, timeout.Token);
         foreach (string tool in new[] { "grep", "glob" })
@@ -169,7 +169,7 @@ public sealed class ValidationStdioServerTests
             CallToolResult absent = await client.CallToolAsync(tool, args, cancellationToken: timeout.Token);
             Assert.Empty(absent.StructuredContent!.Value.GetProperty("paths").EnumerateArray());
             string literal = workspace.PathFor("#literal.txt");
-            await File.WriteAllTextAsync(literal, "match");
+            await File.WriteAllTextAsync(literal, "match", TestContext.Current.CancellationToken);
             CallToolResult found = await client.CallToolAsync(tool, args, cancellationToken: timeout.Token);
             Assert.Equal(literal, Assert.Single(found.StructuredContent!.Value.GetProperty("paths").EnumerateArray()).GetString());
 

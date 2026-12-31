@@ -27,8 +27,9 @@ public sealed class PageBudgetTests
         };
         GrepService service = new(fs, new(fs), runner);
         GrepRequest request = new(Root, "x", PatternKind.Literal, ContextLines: context, MaxResults: 1000);
+        CancellationToken token = TestContext.Current.CancellationToken;
         long before = GC.GetAllocatedBytesForCurrentThread();
-        GrepOutput page = await service.SearchAsync(request, default);
+        GrepOutput page = await service.SearchAsync(request, token);
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.InRange(bytes, 1, 96L * 1024 * 1024);
@@ -39,7 +40,7 @@ public sealed class PageBudgetTests
             block.MatchLines.Select(hit => hit.LineNumber));
         Assert.Equal(context > 0, block.ContextTruncated);
 
-        GrepOutput next = await service.SearchAsync(request with { ResultOffset = page.NextResultOffset!.Value }, default);
+        GrepOutput next = await service.SearchAsync(request with { ResultOffset = page.NextResultOffset!.Value }, token);
         Assert.Equal(page.ReturnedResults + 1L, next.Blocks![0].MatchLines[0].LineNumber);
     }
 
@@ -60,7 +61,7 @@ public sealed class PageBudgetTests
             };
             GrepService service = new(fs, new(fs), runner);
             return await service.SearchAsync(new(Root, "x", PatternKind.Literal,
-                ContextLines: 1, ResultOffset: offset, MaxResults: 8), default);
+                ContextLines: 1, ResultOffset: offset, MaxResults: 8), TestContext.Current.CancellationToken);
         }
 
         int size = ToolResultFactory.GetCanonicalByteCount(await Run(0, 0), ToolJsonContext.Default.GrepOutput);
@@ -88,9 +89,10 @@ public sealed class PageBudgetTests
                 : Context(path, i, "")).ToArray(),
         };
         GrepService grep = new(fs, new(fs), runner);
+        CancellationToken token = TestContext.Current.CancellationToken;
         long before = GC.GetAllocatedBytesForCurrentThread();
         GrepOutput page = await grep.SearchAsync(new(Root, "x", PatternKind.Literal,
-            ContextLines: 1, MaxResults: 1000), default);
+            ContextLines: 1, MaxResults: 1000), token);
         AssertBounded(before);
 
         Assert.Equal("byte_budget", page.TruncatedBy);
@@ -115,7 +117,8 @@ public sealed class PageBudgetTests
                 : Context(file, i, text)).ToArray(),
         };
         GrepService grep = new(fs, new(fs), runner);
-        GrepOutput page = await grep.SearchAsync(new(Root, "x", PatternKind.Literal, ContextLines: 20), default);
+        GrepOutput page = await grep.SearchAsync(
+            new(Root, "x", PatternKind.Literal, ContextLines: 20), TestContext.Current.CancellationToken);
         Assert.Equal(windows, page.ReturnedResults);
         Assert.False(page.HasMore);
         Assert.Null(page.TruncatedBy);
@@ -171,7 +174,8 @@ public sealed class PageBudgetTests
                 : Context(path, i, new string('a', width))).ToArray(),
         };
         GrepService grep = new(fs, new(fs), runner);
-        return await grep.SearchAsync(new(Root, "x", PatternKind.Literal, ContextLines: 1), default);
+        return await grep.SearchAsync(
+            new(Root, "x", PatternKind.Literal, ContextLines: 1), TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -188,10 +192,11 @@ public sealed class PageBudgetTests
             OversizedRecord = partial,
         });
         GlobRequest request = new(Root, ["**"], ResultOffset: 1, MaxResults: 2000);
+        CancellationToken token = TestContext.Current.CancellationToken;
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        ListDirectoryOutput directory = list.List(new(Root, 1, 2000), default);
-        GlobOutput files = await glob.FindAsync(request, default);
+        ListDirectoryOutput directory = list.List(new(Root, 1, 2000), token);
+        GlobOutput files = await glob.FindAsync(request, token);
         AssertBounded(before);
 
         Assert.Equal(partial ? ToolStatus.Partial : ToolStatus.Success, directory.Status);
@@ -233,9 +238,10 @@ public sealed class PageBudgetTests
         };
         GrepService service = new(fs, new(fs), runner);
         GrepRequest request = new(Root, "x", PatternKind.Literal, OutputMode: mode, ResultOffset: 1, MaxResults: 1000);
+        CancellationToken token = TestContext.Current.CancellationToken;
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        GrepOutput result = await service.SearchAsync(request, default);
+        GrepOutput result = await service.SearchAsync(request, token);
         AssertBounded(before);
 
         Assert.Equal(partial ? ToolStatus.Partial : ToolStatus.Success, result.Status);
@@ -263,7 +269,7 @@ public sealed class PageBudgetTests
             TruncatedBy = cut ? "byte_budget" : null,
         };
         var json = ToolJsonContext.Default.GlobOutput;
-        GlobOutput result = OutputBudget.FitPage(paths, path => path, Build, json, default);
+        GlobOutput result = OutputBudget.FitPage(paths, path => path, Build, json, TestContext.Current.CancellationToken);
         int returned = result.ReturnedResults!.Value;
         Assert.InRange(returned, 1, paths.Count - 1);
         Assert.True(ToolResultFactory.GetCanonicalByteCount(result, json) <= ToolBudgets.CanonicalResultBytes);

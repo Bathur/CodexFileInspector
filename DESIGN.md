@@ -4,11 +4,19 @@
 
 Codex File Inspector supplies four predictable read-only filesystem primitives for normal coding tasks. It does not try to replace Shell for builds/Git, add a permission system, or become an IDE.
 
-- The server targets `net10.0-windows` and uses the official `ModelContextProtocol` and `ModelContextProtocol.AspNetCore` SDK packages at 2.4.0. STDIO is the default transport. Both STDIO and optional Streamable HTTP require the .NET 10 and ASP.NET Core 10 x64 runtimes.
+- The server targets `net10.0-windows` and uses the official `ModelContextProtocol` and `ModelContextProtocol.AspNetCore` SDK packages at 2.5.0. STDIO is the default transport. Both STDIO and optional Streamable HTTP require the .NET 10 and ASP.NET Core 10 x64 runtimes.
 - Official bundled ripgrep 15.2.0, launched by explicit install-relative path and argv, without a Shell, runtime download, user ripgrep config, or `--follow`.
 - Stable traversal/pagination, cancellation propagation, bounded pipe processing, and Windows Job Object cleanup.
 - Current and initialize-era MCP compatibility. Codex's per-server exposure setting keeps the four tools direct-only while leaving Code Mode available to other tools.
 - A small managed filesystem/process boundary isolates Windows-specific path and lifecycle details. This distribution does not claim cross-platform support.
+
+Version 0.4.2 moves to [MCP C# SDK 2.5.0](https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.5.0) because the SDK maintainers have ended support for 2.4.x. The SDK now depends on newer libraries even when targeting .NET 10, including `Microsoft.Extensions.AI.Abstractions` 11.1.0 and several `Microsoft.Extensions.*` packages at 11.0.1. The binary distribution includes the additional dependencies. The tool schemas, result budgets and supported protocol versions stay the same.
+
+## Windows process cleanup
+
+Each search starts bundled ripgrep directly. On Windows, the exit code may become visible before the process releases its working directory. Starting in 0.4.3, the server registers an asynchronous wait on a non-inheritable, wait-only duplicate of the child process handle. Normal completion, cancellation and early pagination share this wait. The server closes the Job before the final wait so a failed termination attempt can still fall back to kill-on-close. A cancelled caller cannot cancel cleanup.
+
+The server preserves exit codes that were already available at startup, including for buffered results. The process signal confirms termination of this child. Other applications may still have the same directory open.
 
 ## Transport hosting
 

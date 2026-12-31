@@ -4,9 +4,13 @@ A small Windows-native, read-only MCP server that gives Codex direct tools for r
 
 This is a personal tool built to address a practical need in my Windows Codex workflow. I'm sharing it in case others find it useful, and I'd be happy to switch to first-party tools that cover the same needs. This is an independent project, not an official OpenAI product.
 
-Version **0.4.1** keeps the HTTP console quiet when a client probes the two optional resource listings. File Inspector still offers four tools, advertises no resources and returns the same JSON-RPC error for unsupported methods. Other warnings and STDIO logging are unchanged.
+Version **0.4.3** fixes a race that could leave ripgrep's working directory briefly locked after a cancelled search returned. File Inspector now waits for the Windows process exit signal, including when a search stops after filling a page. The four tools, .NET 10 runtime requirements, MCP C# SDK 2.5.0 and bundled ripgrep 15.2.0 stay the same. [Upgrade and rollback](#upgrading-an-existing-installation)
 
-Version 0.4.0 reduced the cost of fitting large pages into the 32 KiB response budget. Search and directory listing respond to cancellation during page construction. The four tools still support both legacy initialize clients and MCP `2026-07-28` clients over STDIO or local Streamable HTTP, using MCP C# SDK 2.4.0.
+Version 0.4.2 updated the [MCP C# SDK to 2.5.0](https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.5.0). The SDK improves validation of malformed HTTP requests and fixes a crash during idle session cleanup.
+
+Version 0.4.1 silenced HTTP console warnings when a client probes the two optional resource listings. File Inspector still advertises no resources and returns the same JSON-RPC error for unsupported methods. Other warnings and STDIO logging are unchanged.
+
+Version 0.4.0 reduced the cost of fitting large pages into the 32 KiB response budget and added cancellation during page construction for searches and directory listings. Versions 0.4.0 and 0.4.1 used MCP C# SDK 2.4.0.
 
 **Filter change for existing callers.** In `glob` and `grep`, replace a leading `#` in an include with `[#]`. For example, use `["[#]*.txt"]` to find files like `#notes.txt`. An include starting with `#` or a whitespace-only pattern in either array now returns `invalid_pattern` with the field name and index. An exclude like `"#*.txt"` remains valid.
 
@@ -17,6 +21,8 @@ In the Windows Codex workflow tested for this project, routine file inspection d
 The coding-agent toolsets reviewed for this project, including [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/87a9c71d57a4ec56c00f3ff628970fea8291d812/packages/core/src/tools/definitions/coreTools.ts), [OpenCode](https://github.com/anomalyco/opencode/tree/03cb6324352b5e09477e56324aaaefb9e149b298/packages/opencode/src/tool), and [Pi](https://github.com/earendil-works/pi/tree/6aedd1066e540642165aa30fa7b4a1b863778aa7/packages/coding-agent/src/core/tools), already offered dedicated file-reading, search, and discovery tools. File Inspector fills that practical gap for this workflow without trying to replace Shell for builds or Git.
 
 ## Tools
+
+All four tools support both legacy initialize clients and MCP `2026-07-28` clients over STDIO or local Streamable HTTP.
 
 | Tool | Purpose |
 | --- | --- |
@@ -48,7 +54,7 @@ Official ripgrep 15.2.0 is bundled in the binary archive. No global ripgrep inst
 ## Install in Codex
 
 1. Extract the complete versioned Windows x64 binary archive to a stable directory, for example `C:\Tools\CodexFileInspector`. Keep the executable, assemblies, tools, and licenses together in their original directory structure.
-2. Run the executable with `--version` and confirm it reports `0.4.1.0`.
+2. Run the executable with `--version` and confirm it reports `0.4.3.0`.
 3. Choose STDIO or HTTP. STDIO is the default: merge the following into your user-level `%USERPROFILE%\.codex\config.toml`, changing only the example executable path as needed. Preserve unrelated settings and deliberate approval/output-limit customizations.
 
 ```toml
@@ -146,9 +152,14 @@ These templates set the consumer's tool-selection policy only. The MCP Server in
 
 Configuration background: [official MCP documentation](https://learn.chatgpt.com/docs/extend/mcp) and [AGENTS.md instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md). The direct-only setting above is part of this project's tested deployment; not every host/version exposes every MCP option identically.
 
-### Upgrading from 0.3.1 or 0.4.0
+### Upgrading an existing installation
 
-Keep the previous folder and extract 0.4.1 into a separate one. For STDIO, change only the executable path and restart Codex. For HTTP, wait for active work to finish, stop the old service, and launch the new executable on the same port with the same options. The URL and tool configuration can stay in place. To roll back, restore the previous STDIO path or restart the old HTTP executable on that port. Switching the user-level inspection template is optional.
+When upgrading from 0.3.1, 0.4.0, 0.4.1 or 0.4.2, keep the previous folder for rollback. Extract the complete 0.4.3 archive into a new folder and check `--version` there. Install the complete folder to keep the executable and its dependencies together. The bundled 11.x libraries support the .NET 10 and ASP.NET Core 10 x64 runtimes.
+
+- **STDIO** — Change only the executable path and restart Codex. To roll back, restore the previous path and restart Codex again.
+- **HTTP** — Wait for active work to finish, stop the old service, and launch the new executable on the same port with the same options. Keep the existing URL and tool configuration. To roll back, stop the new service and restart the old executable on that port.
+
+You can keep your existing user-level inspection template.
 
 ## Optional failure diagnostics
 
@@ -188,7 +199,7 @@ Known limitations remain in repository-parent ignore isolation, grep's handling 
 
 ## Development and verification
 
-Requires PowerShell 7 and .NET SDK 10.0.400 (or a patch allowed by `global.json`). From a source checkout or the matching source archive:
+Use PowerShell 7 and the latest .NET SDK 10.0.4xx patch allowed by `global.json`. Run the following commands from a source checkout or the matching source archive.
 
 ```powershell
 pwsh -NoProfile -File .\scripts\Acquire-Ripgrep.ps1

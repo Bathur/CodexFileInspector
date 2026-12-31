@@ -4,19 +4,23 @@ The original Codex File Inspector project is licensed under GPL-3.0-only; see `L
 
 ## .NET runtime dependencies
 
-The server's locked graph contains 4 NuGet packages. The complete per-package inventory includes original copyright notices, declared license expressions, exact versions, source repository commits/archive links, NuGet content hashes, and package-supplied notices:
+The server ships 14 NuGet packages. The inventory records copyright notices, license expressions, exact versions, source commits, archive links, NuGet content hashes and package-supplied notices for each package.
 
 - Source checkout: `third_party/dotnet/packages.json` and the license/notice files beside it.
 - Binary distribution: `licenses/dotnet/packages.json` and the license/notice files beside it.
 
 | Components | Version | Package-declared license |
 | --- | --- | --- |
-| ModelContextProtocol; ModelContextProtocol.Core; ModelContextProtocol.AspNetCore | 2.4.0 | Apache-2.0 |
-| Microsoft.Extensions.AI.Abstractions | 10.11.0 | MIT |
+| ModelContextProtocol, ModelContextProtocol.Core, ModelContextProtocol.AspNetCore | 2.5.0 | Apache-2.0 |
+| Microsoft.Extensions.AI.Abstractions | 11.1.0 | MIT |
+| Microsoft.Extensions.Caching.Abstractions, Microsoft.Extensions.Configuration.Abstractions, Microsoft.Extensions.DependencyInjection.Abstractions | 11.0.1 | MIT |
+| Microsoft.Extensions.Diagnostics.Abstractions, Microsoft.Extensions.FileProviders.Abstractions, Microsoft.Extensions.Hosting.Abstractions | 11.0.1 | MIT |
+| Microsoft.Extensions.Logging.Abstractions, Microsoft.Extensions.Options, Microsoft.Extensions.Primitives | 11.0.1 | MIT |
+| System.Diagnostics.DiagnosticSource | 11.0.1 | MIT |
 
-The Model Context Protocol packages identify source commit `4cbf42ef107763f0bc75c358af8cb2dfe47a769a`. That upstream `LICENSE` also contains an MIT-to-Apache licensing-transition notice, retained MIT terms, and a documentation-license statement. The complete upstream text is preserved in `MCP-SDK-LICENSE.txt`, not reduced to the package metadata label. No SDK manuals are included in this distribution.
+The Model Context Protocol packages identify source commit `4e4544d127659e0966aeaa404c12932cc0e1572f`. The complete upstream text in `MCP-SDK-LICENSE.txt` includes an MIT-to-Apache licensing-transition notice, retained MIT terms and a documentation-license statement. No SDK manuals are included in this distribution.
 
-The Microsoft license texts are retained from the corresponding pinned `dotnet/dotnet` and `dotnet/extensions` commits. Package-provided notices are copied without modification and deduplicated by hash; the inventory maps them back to each package. Test-only dependencies are restored for development and are not shipped in the binary archive. .NET 10 and ASP.NET Core 10 runtimes are prerequisites supplied by the user, not bundled with this framework-dependent application. Hosting, logging, and other Microsoft.Extensions assemblies supplied by those shared frameworks are not duplicated as NuGet runtime dependencies.
+The Microsoft license texts come from the pinned `dotnet/dotnet` and `dotnet/extensions` commits. The inventory maps each package to its original notices, deduplicated by hash. Test dependencies stay in the development environment. The application requires the .NET 10 and ASP.NET Core 10 x64 shared runtimes. The archive includes the 11.x libraries listed above for use on .NET 10.
 
 ## ripgrep 15.2.0
 

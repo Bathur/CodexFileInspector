@@ -25,7 +25,7 @@ public sealed class HttpCancellationTests
     public async Task Modern_http_completes_a_silent_grep_after_deferring_response_headers()
     {
         using TestWorkspace workspace = new();
-        await File.WriteAllTextAsync(workspace.PathFor("sample.txt"), "needle");
+        await File.WriteAllTextAsync(workspace.PathFor("sample.txt"), "needle", TestContext.Current.CancellationToken);
         TaskCompletionSource<bool> headersStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using HttpApplicationFixture server = await HttpApplicationFixture.StartAsync(services =>
@@ -87,7 +87,7 @@ public sealed class HttpCancellationTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
         await processes.Disposed.WaitAsync(timeout.Token);
         Assert.True(processes.Terminated);
-        Assert.True(processes.Observer!.HasExited);
+        Assert.True(processes.Observer!.WaitForExit(0));
         Assert.Equal(4, (await client.ListToolsAsync(cancellationToken: timeout.Token)).Count);
     }
 
@@ -110,7 +110,7 @@ public sealed class HttpCancellationTests
 
         await processes.Disposed.WaitAsync(timeout.Token);
         Assert.True(processes.Terminated);
-        Assert.True(processes.Observer!.HasExited);
+        Assert.True(processes.Observer!.WaitForExit(0));
         await server.Application.StopAsync(timeout.Token);
         _ = await Record.ExceptionAsync(() => call);
     }
@@ -182,7 +182,7 @@ public sealed class HttpCancellationTests
 
         await processes.Disposed.WaitAsync(timeout.Token);
         Assert.True(processes.Terminated);
-        Assert.True(processes.Observer!.HasExited);
+        Assert.True(processes.Observer!.WaitForExit(0));
         // The legacy session remains usable after just one POST is dropped.
         Assert.Equal(4, (await client.ListToolsAsync(cancellationToken: timeout.Token)).Count);
     }

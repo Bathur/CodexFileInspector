@@ -20,10 +20,12 @@ public sealed class HttpServerTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("sample.txt");
-        await File.WriteAllTextAsync(path, "one\ntwo");
+        await File.WriteAllTextAsync(path, "one\ntwo", TestContext.Current.CancellationToken);
         // Malformed consumer configuration must not become server configuration.
-        await File.WriteAllTextAsync(workspace.PathFor("appsettings.json"), "{ malformed JSON");
-        await File.WriteAllTextAsync(workspace.PathFor("appsettings.Audit.json"), "{ malformed JSON");
+        await File.WriteAllTextAsync(workspace.PathFor("appsettings.json"), "{ malformed JSON",
+            TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(workspace.PathFor("appsettings.Audit.json"), "{ malformed JSON",
+            TestContext.Current.CancellationToken);
         await using HttpServerProcess server = await HttpServerProcess.StartAsync(workspace.Root);
         using HttpClient http = HttpServerProcess.CreateHttpClient();
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
@@ -134,7 +136,7 @@ public sealed class HttpServerTests
 
             if (protocolVersion == "2026-07-28")
             {
-                // SDK 2.4.0 reports the modern HTTP status before decoding
+                // The MCP client reports the modern HTTP status before decoding
                 // the JSON-RPC error in the response body.
                 HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(SendAsync);
                 Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
@@ -146,6 +148,40 @@ public sealed class HttpServerTests
                 Assert.Equal(McpErrorCode.MethodNotFound, error.ErrorCode);
             }
         }
+    }
+
+    [Fact]
+    public async Task Modern_http_rejects_an_unreadable_tool_name_as_a_client_error()
+    {
+        using TestWorkspace workspace = new();
+        await using HttpServerProcess server = await HttpServerProcess.StartAsync(workspace.Root);
+        using HttpClient http = HttpServerProcess.CreateHttpClient();
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        using HttpRequestMessage request = new(HttpMethod.Post, server.Endpoint);
+        request.Headers.Add("MCP-Protocol-Version", "2026-07-28");
+        request.Headers.Add("Mcp-Method", "tools/call");
+        request.Headers.Add("Mcp-Name", "read_file");
+        request.Headers.Accept.ParseAdd("application/json, text/event-stream");
+        // Leave the unmatched surrogate escaped so the SDK encounters it during header validation.
+        request.Content = new StringContent("""
+            {
+              "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+              "params": {
+                "name": "\uD800", "arguments": {},
+                "_meta": {
+                  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                  "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
+                  "io.modelcontextprotocol/clientCapabilities": {}
+                }
+              }
+            }
+            """, Encoding.UTF8, "application/json");
+
+        using HttpResponseMessage response = await http.SendAsync(request, timeout.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+        Assert.Equal(7, body.RootElement.GetProperty("id").GetInt32());
+        Assert.Equal(-32600, body.RootElement.GetProperty("error").GetProperty("code").GetInt32());
     }
 
     [Fact]
@@ -172,7 +208,7 @@ public sealed class HttpServerTests
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
+                await process.WaitForExitAsync(CancellationToken.None);
             }
         }
     }
@@ -182,7 +218,7 @@ public sealed class HttpServerTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("concurrent.txt");
-        await File.WriteAllTextAsync(path, "shared service");
+        await File.WriteAllTextAsync(path, "shared service", TestContext.Current.CancellationToken);
         await using HttpServerProcess server = await HttpServerProcess.StartAsync(workspace.Root);
         using HttpClient firstHttp = HttpServerProcess.CreateHttpClient();
         using HttpClient secondHttp = HttpServerProcess.CreateHttpClient();

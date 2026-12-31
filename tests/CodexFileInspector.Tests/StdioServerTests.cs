@@ -23,11 +23,11 @@ public sealed class StdioServerTests
         if (configuration != "empty")
         {
             string name = configuration == "environment" ? "appsettings.Audit.json" : "appsettings.json";
-            await File.WriteAllTextAsync(workspace.PathFor(name), content);
+            await File.WriteAllTextAsync(workspace.PathFor(name), content, TestContext.Current.CancellationToken);
         }
 
         string input = workspace.PathFor("sample.txt");
-        await File.WriteAllTextAsync(input, "readable from an unrelated cwd");
+        await File.WriteAllTextAsync(input, "readable from an unrelated cwd", TestContext.Current.CancellationToken);
         StdioClientTransportOptions transportOptions = new()
         {
             Name = "Codex File Inspector consumer configuration regression",
@@ -58,7 +58,7 @@ public sealed class StdioServerTests
     {
         using TestWorkspace workspace = new();
         string filePath = workspace.PathFor("sample.txt");
-        await File.WriteAllTextAsync(filePath, "one\ntwo");
+        await File.WriteAllTextAsync(filePath, "one\ntwo", TestContext.Current.CancellationToken);
         string serverExecutable = ResolveServerExecutable();
         List<string> standardError = [];
         StdioClientTransportOptions options = new()

@@ -19,7 +19,8 @@ public sealed class LineEndingSearchTests
     {
         using TestWorkspace workspace = new();
         string path = workspace.PathFor("lines.txt");
-        await File.WriteAllTextAsync(path, string.Join(newline, ["first", "MATCH", "after", "MATCH", "last", ""]));
+        await File.WriteAllTextAsync(path, string.Join(newline, ["first", "MATCH", "after", "MATCH", "last", ""]),
+            TestContext.Current.CancellationToken);
         WindowsFileSystemPlatform platform = new();
         ToolRequestValidator validator = new(platform);
         GrepService service = new(platform, new RipgrepInvocationBuilder(platform),

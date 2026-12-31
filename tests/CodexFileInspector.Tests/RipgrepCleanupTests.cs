@@ -38,7 +38,7 @@ public sealed class RipgrepCleanupTests
         {
             // A stuck child holds stderr open while its unread stdout pipe is
             // full. Only disposal (the kill-on-close fallback) releases it.
-            await process.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await process.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         }
         finally
         {
